@@ -1,0 +1,39 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+.pyenv/
+
+# Node.js
+node_modules/
+.next/
+out/
+dist/
+.turbo/
+
+# IDE and operating system
+.vscode/
+.DS_Store
+
+# Logs
+*.log
+
+# Local databases and uploaded files
+*.db
+*.sqlite3
+uploads/
+
+# API keys added in the app, and other things it saves outside the database
+/.data/
+
+# Downloaded language model (scripts/download_model.py)
+/.models/

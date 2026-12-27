@@ -1,0 +1,32 @@
+# Starter videos for a new library. One link or video ID per line.
+
+# AI
+aircAruvnKk  # But what is a neural network? (3Blue1Brown)
+kCc8FmEb1nY  # Let's build GPT from scratch (Andrej Karpathy)
+zjkBMFhNj_g  # Intro to Large Language Models (Andrej Karpathy)
+
+# Programming
+rfscVS0vtbw  # Learn Python, full course (freeCodeCamp)
+_uQrJ0TkZlc  # Python full course (Programming with Mosh)
+HXV3zeQKqGY  # SQL full course (freeCodeCamp)
+8hly31xKli0  # Algorithms and data structures (freeCodeCamp)
+pTB0EiLXUC8  # Object-oriented programming (Programming with Mosh)
+Tn6-PIqc4UM  # React in 100 Seconds (Fireship)
+w7ejDZ8SWv8  # React JS crash course (Traversy Media)
+
+# Maths
+WUvTyaaNkzM  # The essence of calculus (3Blue1Brown)
+fNk_zzaMoSs  # Vectors (3Blue1Brown)
+r6sGWTCMz2k  # What is a Fourier series? (3Blue1Brown)
+HEfHFsfGXjs  # A counting puzzle (3Blue1Brown)
+OmJ-4B-mS-Y  # The Map of Mathematics (Domain of Science)
+
+# Talks
+arj7oStGLkU  # Inside the mind of a master procrastinator (TED)
+iG9CE55wbtY  # Do schools kill creativity? (TED)
+
+# Music and YouTube history
+9bZkp7q19f0  # Gangnam Style (PSY)
+kJQP7kiw5Fk  # Despacito (Luis Fonsi)
+dQw4w9WgXcQ  # Never Gonna Give You Up (Rick Astley)
+jNQXAC9IVRw  # Me at the zoo, the first YouTube video (jawed)

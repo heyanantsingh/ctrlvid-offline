@@ -1,0 +1,71 @@
+# Everything:        docker compose up -d --build
+# Only the database: docker compose up -d db
+
+# Fixed, so the library is found again if this folder is renamed or replaced.
+name: ctrlvid-offline
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: ctrlvid-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ctrlvid
+      POSTGRES_USER: ctrlvid
+      # Only this computer can reach the database.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ctrlvid}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ctrlvid -d ctrlvid"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ctrlvid}
+      DATABASE_HOST: db
+      DATABASE_PORT: 5432
+    # Lets AI_BASE_URL point to Ollama on this computer.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - app_data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:8000/health", timeout=4)
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_URL: http://api:8000
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  # Accounts, videos and transcripts.
+  postgres_data:
+  # Keys added on the Settings page.
+  app_data:

@@ -1,0 +1,63 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+
+import { AppShell } from "@/components/app-shell";
+import { AskBox } from "@/components/ask-box";
+import { LoadError } from "@/components/load-error";
+import type { AskStatus } from "@/lib/api";
+import { load } from "@/lib/load";
+
+export const metadata: Metadata = { title: "Ask" };
+
+export default function AskPage() {
+  return (
+    <AppShell current="Ask">
+      <Ask />
+    </AppShell>
+  );
+}
+
+async function Ask() {
+  const status = await load<AskStatus>("/ask");
+  if ("error" in status) return <LoadError message={status.error.message} />;
+  const { ready, services, has_transcripts } = status.data;
+
+  if (!ready) return <SetUp />;
+
+  return (
+    <>
+      <AskBox hasTranscripts={has_transcripts} />
+      <p className="mt-10 max-w-3xl border-t border-line pt-4 text-sm text-muted">
+        Your question, and the parts of your videos’ text that match it, are
+        sent to {services[0]}
+        {services.length > 1 &&
+          `, or to ${services[1]} when that has reached its limit or isn’t responding`}
+        .
+      </p>
+    </>
+  );
+}
+
+function SetUp() {
+  return (
+    <div className="max-w-2xl">
+      <h1 className="text-2xl font-semibold tracking-tight">
+        Ask questions about your videos
+      </h1>
+      <p className="mt-2 text-muted">
+        Get a short answer, with links to the moments it comes from. An online
+        AI service writes it, so this needs a key first. A free one is enough.
+      </p>
+      <Link
+        href="/settings"
+        className="mt-6 inline-block rounded-md bg-accent px-4 py-2 font-medium text-on-accent"
+      >
+        Add a key
+      </Link>
+      <p className="mt-6 text-sm text-muted">
+        Your questions, and the parts of your transcripts and descriptions
+        that match them, will be sent to that service.
+      </p>
+    </div>
+  );
+}
