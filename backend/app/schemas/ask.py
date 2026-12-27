@@ -10,6 +10,8 @@ class Question(BaseModel):
     ] = Field(examples=["What did they say about saving money?"])
     # What's said in videos, or their titles and descriptions.
     source: Literal["transcripts", "descriptions"] = "transcripts"
+    # Only the videos in this collection of yours.
+    collection_id: int | None = Field(default=None, ge=1, le=2_147_483_647)
 
 
 class AskStatus(BaseModel):

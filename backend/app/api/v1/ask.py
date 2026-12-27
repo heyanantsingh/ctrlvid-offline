@@ -37,7 +37,12 @@ async def ask(
     # PostgreSQL text can't hold NUL characters.
     question = body.question.replace("\x00", " ")
     sources = await find_sources(
-        session, user.id, question, await embed(question), body.source
+        session,
+        user.id,
+        question,
+        await embed(question),
+        body.source,
+        body.collection_id,
     )
     # Writing takes seconds, so don't hold on to a database connection.
     await session.commit()

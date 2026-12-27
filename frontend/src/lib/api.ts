@@ -66,7 +66,12 @@ export type Collection = {
 
 export type VideoPage = { total: number; items: CatalogVideo[] };
 
-export type SpokenMatch = { start_seconds: number | null; snippet: string };
+export type SpokenMatch = {
+  start_seconds: number | null;
+  snippet: string;
+  /** In a search, all moments with as many of the words as this one. */
+  times?: number[];
+};
 
 export type SearchHit = CatalogVideo & {
   matched_in: ("title" | "channel" | "description" | "transcript")[];
@@ -158,6 +163,11 @@ export type AddVideosResult = {
 export type SetupStatus = {
   /** False until the first account is created. */
   has_account: boolean;
+};
+
+export type Preferences = {
+  /** Whether new videos get a transcript without asking for it. */
+  automatic_transcripts: boolean;
 };
 
 export type ApiKeyName = "youtube" | "gemini" | "ai";

@@ -4,12 +4,15 @@ import httpx
 import numpy as np
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 
 from app.api.deps import get_ai_client, get_query_embedder
 from app.core.config import settings
 from app.main import app
 from app.models import (
     Channel,
+    Collection,
+    CollectionVideo,
     PassageEmbedding,
     Transcript,
     User,
@@ -513,3 +516,30 @@ async def test_words_work_when_the_model_does_not(api, user, library, ai):  # no
         headers=await auth_headers(api),
     )
     assert response.json()["sources"]
+
+
+@pytest.mark.asyncio
+async def test_asking_within_a_collection(session, user, library):  # noqa: F811
+    mine = Collection(user_id=user.id, name="Mine")
+    session.add(mine)
+    await session.flush()
+    noodles = await session.scalar(
+        select(Video.id).where(Video.youtube_video_id == "food")
+    )
+    stranger = await session.scalar(
+        select(User.id).where(User.email == "two@example.com")
+    )
+    session.add(CollectionVideo(collection_id=mine.id, video_id=noodles))
+    await session.commit()
+
+    for kind, question in (
+        ("transcripts", "savings noodles"),
+        ("descriptions", "budget noodles tomatoes"),
+    ):
+        found = await find_sources(
+            session, user.id, question, None, kind, mine.id
+        )
+        assert {source.video_id for source in found} == {noodles}
+        assert not await find_sources(
+            session, stranger, question, None, kind, mine.id
+        )

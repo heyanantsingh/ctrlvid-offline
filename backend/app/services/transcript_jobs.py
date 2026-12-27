@@ -41,10 +41,13 @@ _READY = and_(
         TranscriptJob.lease_until < func.now(),
     ),
 )
-# Its length is needed to know when it's done.
+# Without a length it's live, unless the length just isn't known yet.
 CAN_TRANSCRIBE = and_(
-    Video.duration_seconds > 0, Video.availability_status == "available"
+    or_(Video.duration_seconds > 0, Video.title_only),
+    Video.availability_status == "available",
 )
+# For putting videos of unknown length in order.
+USUAL_SECONDS = 900
 
 
 @dataclass(frozen=True, slots=True)
@@ -242,7 +245,8 @@ async def claim_next(
             .join(Video, Video.id == TranscriptJob.video_id)
             .where(_READY, _in_library())
             .order_by(
-                Video.duration_seconds - TranscriptJob.done_seconds,
+                func.coalesce(Video.duration_seconds, USUAL_SECONDS)
+                - TranscriptJob.done_seconds,
                 TranscriptJob.id,
             )
             .limit(1)

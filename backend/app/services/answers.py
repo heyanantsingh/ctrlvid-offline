@@ -97,16 +97,19 @@ async def find_sources(
     question: str,
     vector: np.ndarray | None,
     kind: Literal["transcripts", "descriptions"],
+    collection_id: int | None = None,
 ) -> list[Source]:
     """Gather what may answer a question, as much as an AI plan allows."""
     terms = split_terms(question)
 
     if kind == "transcripts":
         return await _spoken_sources(
-            session, await passages_about(session, user_id, vector, terms)
+            session, await passages_about(
+                session, user_id, vector, terms, collection_id
+            )
         )
     return await _described_sources(
-        session, await videos_about(session, user_id, vector, terms)
+        session, await videos_about(session, user_id, vector, terms, collection_id)
     )
 
 

@@ -3,6 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     Computed,
     DateTime,
     ForeignKey,
@@ -110,6 +111,14 @@ class Video(Base):
         String(32),
         default="available",
         server_default=text("'available'"),
+        nullable=False,
+    )
+
+    # Saved without a key, so only the title, channel and picture are known.
+    title_only: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text("false"),
         nullable=False,
     )
 

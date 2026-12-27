@@ -6,6 +6,7 @@ downloaded from YouTube here.
 
 import logging
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -22,6 +23,8 @@ URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 MAX_TOKENS = 16_000
 # How far outside the part asked for a time may be, in seconds.
 SLACK = 15
+# How much a second of sound counts for, with both models.
+TOKENS_PER_SECOND = 25
 # A longer silence may be speech that was skipped.
 MAX_GAP = 120
 
@@ -63,6 +66,14 @@ class TranscriberError(AIError):
         return MESSAGES[self.reason]
 
 
+@dataclass(frozen=True, slots=True)
+class Part:
+    # Empty if nobody speaks in it.
+    lines: list[Line]
+    # Where the video ends, if that's within this part.
+    ends_at: int | None = None
+
+
 class Transcriber:
     def __init__(
         self,
@@ -93,10 +104,24 @@ class Transcriber:
         end: int,
         *,
         accept_doubtful: bool = False,
-    ) -> list[Line]:
-        """Write down one part of a video. Empty if nobody speaks in it."""
-        response = await self._ask(youtube_video_id, start, end)
-        lines, sure = read_lines(_written(response), start, end)
+        length_known: bool = True,
+    ) -> Part:
+        """Write down one part of a video.
+
+        If it isn't known how long the video is, parts can be asked for until
+        one says where it ends.
+        """
+        try:
+            response = await self._ask(youtube_video_id, start, end)
+        except TranscriberError as error:
+            # There's nothing left to hear.
+            if not length_known and start and error.reason == "rejected":
+                return Part([], start)
+            raise
+
+        written = _written(response)
+        ends_at = None if length_known else _end(response, written, start, end)
+        lines, sure = read_lines(written, start, ends_at or end)
 
         if not sure and lines and not accept_doubtful:
             raise TranscriberError(
@@ -109,7 +134,7 @@ class Transcriber:
                 f"Unreadable transcript: {response.text[:500]}",
                 reason="unavailable",
             )
-        return lines
+        return Part(lines, ends_at)
 
     async def _ask(
         self, youtube_video_id: str, start: int, end: int
@@ -188,6 +213,32 @@ def _written(response: httpx.Response) -> str:
         )
     except (ValueError, KeyError, TypeError):
         return ""
+
+
+def _end(
+    response: httpx.Response, written: str, start: int, end: int
+) -> int | None:
+    """Where the video ends, if less was heard than asked for."""
+    try:
+        counts = response.json()["usage"]["input_tokens_by_modality"]
+        heard = sum(
+            count["tokens"] for count in counts if count["modality"] != "text"
+        )
+    except (ValueError, KeyError, TypeError):
+        return None
+
+    seconds = heard / TOKENS_PER_SECOND
+
+    if not 0 < seconds < end - start - 2:
+        return None
+
+    ends_at = start + max(1, round(seconds))
+    lines, _ = read_lines(written, start, end)
+
+    # Something said later shows that it goes on, whatever was counted.
+    if lines and lines[-1][0] > ends_at + SLACK:
+        return None
+    return ends_at
 
 
 def read_lines(

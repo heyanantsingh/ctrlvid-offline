@@ -17,6 +17,7 @@ from app.models import (
     VideoLibrary,
 )
 from app.services.transcriber import (
+    Part,
     Transcriber,
     TranscriberError,
     read_lines,
@@ -334,7 +335,7 @@ async def test_a_backup_model_steps_in(monkeypatch, main, backup, reason):
             await transcriber.transcribe("v", 0, 60)
         assert caught.value.reason == reason
     else:
-        assert await transcriber.transcribe("v", 0, 60) == [(1, "Hi")]
+        assert await transcriber.transcribe("v", 0, 60) == Part([(1, "Hi")])
     assert asked == (["main"] if backup == "unused" else ["main", "backup"])
 
 
@@ -516,3 +517,77 @@ async def test_music_is_left_out_of_all(api, session, user, videos, youtube):  #
     # Unless it's asked for by itself.
     await api.post(f"/api/v1/videos/{song.id}/transcript/job", headers=headers)
     assert not any(j.failed for j in await jobs(session))
+
+
+def heard(text, seconds):
+    response = written(text)
+    body = response.json()
+    body["usage"] = {
+        "input_tokens_by_modality": [
+            {"modality": "text", "tokens": 56},
+            {"modality": "video", "tokens": seconds * 25},
+        ]
+    }
+    return httpx.Response(200, json=body)
+
+
+LONG = "[0:01] a\n[2:00] b\n[4:00] c"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("start", "reply", "part"),
+    [
+        # The video ends within the part, or goes on after it.
+        (0, heard("[0:01] Hi", 19.2), Part([(1, "Hi")], 19)),
+        (0, heard(LONG, 300), Part([(1, "a"), (120, "b"), (240, "c")])),
+        # The count can't be right, or there is none.
+        (0, heard(LONG, 100), Part([(1, "a"), (120, "b"), (240, "c")])),
+        (0, written(LONG), Part([(1, "a"), (120, "b"), (240, "c")])),
+        # Asked for more than there is.
+        (300, refused(400, "corrupted"), Part([], 300)),
+    ],
+)
+async def test_finds_out_where_a_video_ends(gemini, start, reply, part):
+    gemini.reply = reply
+    assert (
+        await gemini.client().transcribe(
+            "v" * 11, start, start + 300, length_known=False
+        )
+        == part
+    )
+
+
+@pytest.mark.asyncio
+async def test_what_cannot_be_heard_has_not_ended(gemini):
+    gemini.reply = refused(400, "corrupted")
+    for start, length_known in ((0, False), (300, True)):
+        with pytest.raises(TranscriberError):
+            await gemini.client().transcribe(
+                "v" * 11, start, start + 300, length_known=length_known
+            )
+
+
+@pytest.mark.asyncio
+async def test_a_video_of_unknown_length_is_done_to_its_end(
+    api, sessions, session, user, videos, gemini  # noqa: F811
+):
+    video = videos["live1"]
+    path = f"/api/v1/videos/{video.id}/transcript"
+    headers = await auth_headers(api)
+    assert (await api.post(f"{path}/job", headers=headers)).status_code == 409
+
+    video.title_only = True
+    await session.commit()
+    assert (await api.post(f"{path}/job", headers=headers)).status_code == 202
+
+    gemini.reply = heard("[0:01] a\n[2:00] b\n[4:00] c", 300)
+    await transcribe_next_part(sessions, gemini.client())
+    gemini.reply = heard("[5:10] d\n[6:50] e", 120)
+    await transcribe_next_part(sessions, gemini.client())
+
+    assert await jobs(session) == []
+    passages = await get_passages(session, user.id, video.id)
+    assert passages[-1] == Passage(410, "e")
+    await session.refresh(video)
+    assert video.duration_seconds == 420

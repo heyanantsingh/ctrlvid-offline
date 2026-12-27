@@ -35,6 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import (
     Channel,
+    Collection,
+    CollectionVideo,
     PassageEmbedding,
     Transcript,
     TranscriptPassage,
@@ -121,6 +123,7 @@ async def search_videos(
     *,
     scope: Scope = "all",
     channel_ids: list[int] | None = None,
+    collection_id: int | None = None,
     sort: Sort = "relevance",
     limit: int = 50,
     offset: int = 0,
@@ -130,7 +133,7 @@ async def search_videos(
     if not terms:
         return SearchResult(total=0, rows=[], terms=[])
 
-    allowed = allowed_videos(user_id, scope, channel_ids)
+    allowed = allowed_videos(user_id, scope, channel_ids, collection_id)
     corrected = None
     total = await _count(session, user_id, allowed, terms)
 
@@ -208,6 +211,7 @@ async def related_videos(
     *,
     scope: Scope = "all",
     channel_ids: list[int] | None = None,
+    collection_id: int | None = None,
 ) -> list[tuple[RowMapping, SpokenMoment | None]]:
     """The videos closest in meaning, leaving out those matching the words.
 
@@ -244,7 +248,7 @@ async def related_videos(
         )
         .outerjoin(said, said.c.video_id == Video.id)
         .where(
-            *allowed_videos(user_id, scope, channel_ids),
+            *allowed_videos(user_id, scope, channel_ids, collection_id),
             distance <= 1 - MIN_SIMILARITY,
             ~matches_words,
         )
@@ -302,6 +306,7 @@ async def passages_about(
     user_id: int,
     vector: np.ndarray | None,
     terms: list[str],
+    collection_id: int | None = None,
 ) -> list[tuple[int, int]]:
     """Passages that may answer a question, best first.
 
@@ -314,7 +319,10 @@ async def passages_about(
         .join(Transcript, Transcript.id == TranscriptPassage.transcript_id)
         .join(Video, Video.id == Transcript.video_id)
         .join(Channel, Channel.id == Video.channel_id)
-        .where(Transcript.user_id == user_id, in_library(user_id, "all"))
+        .where(
+            Transcript.user_id == user_id,
+            *allowed_videos(user_id, "all", collection_id=collection_id),
+        )
     )
     by_meaning = passages.join(
         PassageEmbedding,
@@ -342,12 +350,13 @@ async def videos_about(
     user_id: int,
     vector: np.ndarray | None,
     terms: list[str],
+    collection_id: int | None = None,
 ) -> list[int]:
     """Videos whose title or description may answer a question, best first."""
     videos = (
         select(Video.id)
         .join(Channel, Channel.id == Video.channel_id)
-        .where(in_library(user_id, "all"))
+        .where(*allowed_videos(user_id, "all", collection_id=collection_id))
     )
     by_meaning = videos.join(
         VideoEmbedding,
@@ -468,6 +477,40 @@ async def spoken_matches(
     }
 
 
+async def spoken_times(
+    session: AsyncSession,
+    user_id: int,
+    video_ids: list[int],
+    terms: list[str],
+) -> dict[int, list[int]]:
+    """Every moment of each video with as many of the words as the best one."""
+    if not video_ids:
+        return {}
+
+    words = _words_in_passage(terms).label("words")
+    rows = await session.execute(
+        select(Transcript.video_id, TranscriptPassage.start_seconds, words)
+        .join(Transcript, Transcript.id == TranscriptPassage.transcript_id)
+        .where(
+            Transcript.user_id == user_id,
+            Transcript.video_id.in_(video_ids),
+            TranscriptPassage.start_seconds.is_not(None),
+            or_(*(_in_passage(term) for term in terms)),
+        )
+        .order_by(
+            Transcript.video_id, words.desc(), TranscriptPassage.position
+        )
+    )
+    times: dict[int, list[int]] = {}
+    most: dict[int, int] = {}
+
+    for video_id, start, count in rows:
+        if count == most.setdefault(video_id, count):
+            times.setdefault(video_id, []).append(start)
+
+    return times
+
+
 def make_snippet(description: str | None, terms: list[str]) -> str | None:
     """Cut out the part of a description around the first matching word."""
     if not description:
@@ -502,12 +545,28 @@ def make_snippet(description: str | None, terms: list[str]) -> str | None:
 
 
 def allowed_videos(
-    user_id: int, scope: Scope, channel_ids: list[int] | None
+    user_id: int,
+    scope: Scope,
+    channel_ids: list[int] | None = None,
+    collection_id: int | None = None,
 ) -> list[ColumnElement[bool]]:
     conditions = [in_library(user_id, scope)]
 
     if channel_ids:
         conditions.append(Video.channel_id.in_(channel_ids))
+    if collection_id is not None:
+        conditions.append(
+            Video.id.in_(
+                select(CollectionVideo.video_id)
+                .join(
+                    Collection, Collection.id == CollectionVideo.collection_id
+                )
+                .where(
+                    Collection.id == collection_id,
+                    Collection.user_id == user_id,
+                )
+            )
+        )
 
     return conditions
 

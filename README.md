@@ -29,11 +29,11 @@ with nothing to install. This one does more:
 | | CtrlVid Offline | CtrlVid Web |
 | --- | --- | --- |
 | Install | Docker | None |
-| Save videos, transcripts, search, Ask | ✅ | ✅ |
-| Follow channels, with new videos added daily | ✅ | |
-| Collections | ✅ | |
+| Save videos, collections, transcripts, search, Ask | ✅ | ✅ |
+| Follow channels | ✅ all videos are searchable | ✅ you save the ones you want |
 | Search by meaning, across languages | ✅ | |
 | Works with the page closed | ✅ | |
+| More than one person, each with their own library | ✅ | |
 
 ## Use it
 
@@ -53,12 +53,12 @@ to get your keys:
 
 | Key | What it's for | |
 | --- | --- | --- |
-| YouTube | Adding videos and channels | Needed |
-| Google Gemini | Automatic transcripts, and the Ask page | Optional |
+| **None** | Saving videos, collections, searching titles, pasting transcripts | |
+| Google Gemini | Transcripts written for you, and the Ask page | Optional |
+| YouTube | Following channels. Also descriptions, lengths and dates | Optional |
 | Groq | The Ask page, before Gemini | Optional |
 
-All three are free to make, with daily limits. Search, collections and
-transcripts you paste yourself need no other key.
+All three keys are free to make, with daily limits.
 
 ### Everyday things
 
@@ -75,8 +75,8 @@ transcripts you paste yourself need no other key.
 
 ### What leaves your computer
 
-YouTube is asked about the videos and channels you add, and their pictures come
-from there. With a Gemini key, Google gets the links of videos you want
+YouTube is asked about the videos and channels you add, and again every few
+weeks, and their pictures come from there. With a Gemini key, Google gets the links of videos you want
 transcripts for. When you ask a question, the AI service gets it, along with
 the parts of your library that match it. Search by meaning runs on your
 computer. Keys are kept in a file of their own, not in the database.
@@ -121,13 +121,14 @@ sequenceDiagram
 ```
 
 *Workers* are loops that run all the time next to the part that answers you.
-There are three, in [`backend/app/workers`](backend/app/workers):
+There are four, in [`backend/app/workers`](backend/app/workers):
 
 | Worker | What it does |
 | --- | --- |
 | [`channel_worker.py`](backend/app/workers/channel_worker.py) | Imports channels, and looks for new videos every day |
 | [`transcript_worker.py`](backend/app/workers/transcript_worker.py) | Gets transcripts written, part by part |
 | [`embedding_worker.py`](backend/app/workers/embedding_worker.py) | Turns text into numbers, for searching by meaning |
+| [`details_worker.py`](backend/app/workers/details_worker.py) | Keeps titles, descriptions and view counts less than 30 days old, as YouTube asks |
 
 ### How it finds things
 
@@ -304,7 +305,7 @@ try it.
 | Try another AI model, even one on your own computer | `AI_MODEL` in [`.env.example`](.env.example) | 🌱 |
 | Let answers be longer | `INSTRUCTIONS` in [`answers.py`](backend/app/services/answers.py) | 🌿 |
 | Show more "similar in meaning" results | `MAX_RELATED` in [`search.py`](backend/app/services/search.py) | 🌿 |
-| Get a transcript for every new video by itself | [`transcript_jobs.py`](backend/app/services/transcript_jobs.py) | 🌳 |
+| Leave out videos longer than two hours from automatic transcripts | [`automatic.py`](backend/app/services/automatic.py) | 🌿 |
 | Give the `bookmarks` table a page. It's there, but nothing uses it yet | [`bookmark.py`](backend/app/models/bookmark.py) | 🌳 |
 
 After each change, run the tests. They need the database running, and use one

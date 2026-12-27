@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { Highlight } from "@/components/highlight";
+import { MomentLine } from "@/components/moment-line";
 import { TranscriptStatus } from "@/components/transcript-status";
 import type { CatalogVideo, SpokenMatch } from "@/lib/api";
 import {
@@ -100,6 +101,16 @@ export function VideoCard({
         <p className="mt-1.5 line-clamp-3 text-sm break-words text-muted">
           In description: <Highlight text={snippet} terms={terms} />
         </p>
+      )}
+      {spoken?.times && spoken.times.length > 0 && video.duration_seconds && (
+        <div className="mt-1.5">
+          <MomentLine
+            times={spoken.times}
+            duration={video.duration_seconds}
+            current={moment}
+            href={(time) => watchUrl(video.youtube_video_id, time)}
+          />
+        </div>
       )}
       {spoken && (
         <p className="mt-1.5 line-clamp-5 text-sm break-words text-muted">

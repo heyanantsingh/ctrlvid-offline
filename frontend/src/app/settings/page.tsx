@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 
 import { removeKey } from "@/app/actions";
 import { AppShell } from "@/components/app-shell";
+import { AutomaticSwitch } from "@/components/automatic-switch";
 import { KeyForm } from "@/components/key-form";
 import { LoadError } from "@/components/load-error";
 import { RemoveButton } from "@/components/remove-button";
-import type { ApiKeyName, ApiKeys } from "@/lib/api";
+import type { ApiKeyName, ApiKeys, Preferences } from "@/lib/api";
 import { load } from "@/lib/load";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -21,26 +22,51 @@ export default function SettingsPage() {
 }
 
 async function Keys() {
-  const result = await load<ApiKeys>("/setup/keys");
+  const [result, preferences] = await Promise.all([
+    load<ApiKeys>("/setup/keys"),
+    load<Preferences>("/setup/preferences"),
+  ]);
   if ("error" in result) return <LoadError message={result.error.message} />;
+  if ("error" in preferences) {
+    return <LoadError message={preferences.error.message} />;
+  }
   const { keys, ai_service } = result.data;
   const find = (name: ApiKeyName) => keys.find((key) => key.name === name)!;
-  const ready = find("youtube").is_set;
+  const ready = keys.some((key) => key.is_set);
 
   return (
     <div className="max-w-3xl">
       <h1 className="text-2xl font-semibold tracking-tight">Your keys</h1>
+      <p className="mt-2">
+        You can save videos, search their titles and paste transcripts without
+        any key. To have transcripts written for you, or to ask questions, you
+        need the first one. To follow channels, you need the second.
+      </p>
       <p className="mt-2 text-muted">
-        A key is like a password that lets CtrlVid use a service for you. You
-        only need the first one. Each is free to make, stays on this computer,
-        and is only sent to its own service.
+        A key is like a password that lets CtrlVid use a service for you. Each
+        is free to make, stays on this computer, and is only sent to its own
+        service.
       </p>
 
       <Service
+        title="Google Gemini"
+        need="For transcripts and Ask"
+        status={find("gemini")}
+        does="Writes down what’s said in your videos, and answers your questions on the Ask page. Free up to a daily limit, then it goes on the next day."
+        note="Google gets the links of those videos, your questions, and the parts of your library that match them. With a free key, Google may use these to improve its products."
+      >
+        <li>
+          Open <Out href="https://aistudio.google.com/apikey" />, log in with
+          your Google account, and create a key.
+        </li>
+        <li>Copy the key and paste it here.</li>
+      </Service>
+
+      <Service
         title="YouTube"
-        need="Needed"
+        need="Optional"
         status={find("youtube")}
-        does="Looks up the videos and channels you add. Free for thousands of videos a day."
+        does="Lets you follow channels. Also adds descriptions, lengths, dates and view counts to your videos, so you can search and ask about descriptions too. Free for thousands of videos a day."
       >
         <li>
           Open <Out href="https://console.cloud.google.com/projectcreate" />,
@@ -56,20 +82,6 @@ async function Keys() {
           Open <Out href="https://console.cloud.google.com/apis/credentials" />
           , press Create credentials, then API key. If you’re asked what the
           key may be used for, choose YouTube Data API v3.
-        </li>
-        <li>Copy the key and paste it here.</li>
-      </Service>
-
-      <Service
-        title="Google Gemini"
-        need="Optional"
-        status={find("gemini")}
-        does="Writes down what’s said in your videos, and answers your questions on the Ask page. Free up to a daily limit, then it goes on the next day."
-        note="Google gets the links of those videos, your questions, and the parts of your library that match them. With a free key, Google may use these to improve its products."
-      >
-        <li>
-          Open <Out href="https://aistudio.google.com/apikey" />, log in with
-          your Google account, and create a key.
         </li>
         <li>Copy the key and paste it here.</li>
       </Service>
@@ -102,6 +114,10 @@ async function Keys() {
           Go to your videos
         </Link>
       )}
+      <AutomaticSwitch
+        isOn={preferences.data.automatic_transcripts}
+        hasKey={find("gemini").is_set}
+      />
     </div>
   );
 }
@@ -115,7 +131,7 @@ function Service({
   children,
 }: {
   title: string;
-  need: "Needed" | "Optional";
+  need: "For transcripts and Ask" | "Optional";
   status: ApiKeys["keys"][number];
   does: string;
   /** What it gets to see. */
@@ -142,7 +158,7 @@ function Service({
           {title}
         </h2>
         <span
-          className={`text-sm ${is_set || need === "Needed" ? "text-accent" : "text-muted"}`}
+          className={`text-sm ${is_set || need !== "Optional" ? "text-accent" : "text-muted"}`}
         >
           {is_set ? "Key added" : need}
         </span>

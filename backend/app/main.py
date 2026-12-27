@@ -20,6 +20,7 @@ from app.core.database import AsyncSessionLocal, close_db, engine
 from app.services.ai_client import AIError
 from app.services.youtube_api import YouTubeAPIError
 from app.workers.channel_worker import run_worker
+from app.workers.details_worker import run_details_worker
 from app.workers.embedding_worker import run_embedding_worker
 from app.workers.transcript_worker import run_transcript_worker
 
@@ -30,6 +31,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(run_worker(AsyncSessionLocal)),
         asyncio.create_task(run_embedding_worker(AsyncSessionLocal)),
         asyncio.create_task(run_transcript_worker(AsyncSessionLocal)),
+        asyncio.create_task(run_details_worker(AsyncSessionLocal)),
     ]
     yield
     for worker in workers:

@@ -180,7 +180,10 @@ export async function addVideos(
     result.already_saved_ids.length,
     [
       ...result.invalid.map((link) => `${link}: not a YouTube video link`),
-      ...result.unavailable_ids.map((id) => `${id}: private or deleted`),
+      ...result.unavailable_ids.map(
+        (id) =>
+          `${id}: private or deleted, or not shown without a YouTube key`,
+      ),
       ...result.channel_unresolved_ids.map((id) => `${id}: channel not found`),
     ],
   );
@@ -366,13 +369,14 @@ export async function ask(
   const question = String(form.get("question") ?? "").trim();
   const source: AskSource =
     form.get("source") === "descriptions" ? "descriptions" : "transcripts";
+  const collection = Number(form.get("collection")) || null;
   if (!question) return { error: "Type a question first." };
 
   try {
     const answer = await api<Answer>("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, source }),
+      body: JSON.stringify({ question, source, collection_id: collection }),
     });
     return { question, source, answer };
   } catch (error) {
@@ -400,6 +404,23 @@ export async function saveKey(
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ key: trimmed }),
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    return { error: error.message };
+  }
+  refresh();
+  return {};
+}
+
+/** Whether new videos get a transcript without asking for it. */
+export async function setAutomatic(on: boolean): Promise<ActionResult> {
+  try {
+    await api("/setup/preferences", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ automatic_transcripts: on === true }),
     });
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;

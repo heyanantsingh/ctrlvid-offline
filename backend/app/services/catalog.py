@@ -62,6 +62,7 @@ def video_columns(user_id: int) -> tuple[ColumnElement[Any], ...]:
         Video.duration_seconds,
         Video.view_count,
         Video.availability_status,
+        Video.title_only,
         Channel.title.label("channel_title"),
         Channel.youtube_channel_id,
         saved.label("saved"),
@@ -135,6 +136,7 @@ async def mark_unavailable(
             .where(Video.youtube_video_id.in_(video_ids))
             .values(
                 availability_status="unavailable",
+                title_only=False,
                 metadata_updated_at=checked_at,
             )
             .execution_options(synchronize_session=False)
@@ -205,6 +207,7 @@ def _video_row(
         "like_count": parse_count(statistics.get("likeCount")),
         "comment_count": parse_count(statistics.get("commentCount")),
         "availability_status": "available",
+        "title_only": False,
         "metadata_updated_at": fetched_at,
     }
 

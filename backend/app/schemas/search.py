@@ -18,6 +18,11 @@ class RelatedVideo(CatalogVideo):
     spoken: SpokenMatch | None
 
 
+class SearchMoment(SpokenMatch):
+    # All moments with as many of the words, for showing them on a line.
+    times: list[int]
+
+
 class SearchHit(CatalogVideo):
     matched_in: list[
         Literal["title", "channel", "description", "transcript"]
@@ -25,7 +30,7 @@ class SearchHit(CatalogVideo):
     # Part of the description.
     snippet: str | None
     # The best moment in your transcript.
-    spoken: SpokenMatch | None
+    spoken: SearchMoment | None
 
 
 class SearchPage(BaseModel):

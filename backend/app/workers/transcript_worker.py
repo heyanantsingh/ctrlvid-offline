@@ -5,10 +5,12 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.services.transcriber import Transcriber, TranscriberError
+from app.models import Video
+from app.services.transcriber import Part, Transcriber, TranscriberError
 from app.services.transcript_jobs import (
     claim_next,
     lock_claimed,
@@ -75,28 +77,30 @@ async def transcribe_next_part(
 
     job, video = claimed
     token = job.claim_token
-    # Unknown lengths aren't let in, but a video can be updated later.
-    length = video.duration_seconds or 0
+    # A live video isn't let in, but one can be updated later.
+    length = video.duration_seconds or (None if video.title_only else 0)
     start = job.done_seconds
     # Something that keeps failing may work in smaller pieces.
     end = start + PART_SECONDS // (2 if job.attempt_count else 1)
 
-    if end > length - MIN_PART_SECONDS:
+    if length is not None and end > length - MIN_PART_SECONDS:
         end = length
 
     try:
         # Slow, so with no transaction open.
-        lines = (
+        part = (
             await transcriber.transcribe(
                 video.youtube_video_id,
                 start,
                 end,
                 accept_doubtful=job.attempt_count >= CAREFUL_ATTEMPTS,
+                length_known=length is not None,
             )
             if end > start
-            else []
+            else Part([])
         )
-        await _save_part(sessions, job.id, token, lines, end, end >= length)
+        done = part.ends_at is not None or (length is not None and end >= length)
+        await _save_part(sessions, job.id, token, part, end, done)
     except asyncio.CancelledError:
         # Shutting down: hand the job back now, not when the lease ends.
         await asyncio.shield(_hand_back(sessions, job.id, token))
@@ -111,7 +115,7 @@ async def _save_part(
     sessions: SessionFactory,
     job_id: int,
     token: str,
-    lines: list,
+    part: Part,
     end: int,
     done: bool,
 ) -> None:
@@ -121,7 +125,15 @@ async def _save_part(
         if job is None:
             return
 
-        job.lines = [*job.lines, *lines]
+        if part.ends_at is not None:
+            await session.execute(
+                update(Video)
+                .where(Video.id == job.video_id)
+                .values(duration_seconds=part.ends_at)
+                .execution_options(synchronize_session=False)
+            )
+
+        job.lines = [*job.lines, *part.lines]
         job.done_seconds = end
         job.attempt_count = 0
         job.last_error = None

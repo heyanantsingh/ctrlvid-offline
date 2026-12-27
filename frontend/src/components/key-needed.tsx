@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ApiKeys } from "@/lib/api";
 import { load } from "@/lib/load";
 
-/** Points to the settings until CtrlVid can look things up on YouTube. */
+/** Points to the settings until there's a YouTube key. */
 export async function KeyNeeded() {
   const result = await load<ApiKeys>("/setup/keys");
   if (
@@ -16,8 +16,8 @@ export async function KeyNeeded() {
   return (
     <div className="mb-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg bg-panel px-4 py-3">
       <p className="flex-1 basis-64">
-        To add anything, CtrlVid first needs a free YouTube key. It takes a few
-        minutes, once.
+        Following channels needs a free YouTube key. It takes a few minutes,
+        once. Everything else works without it.
       </p>
       <Link
         href="/settings"

@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Path, status
 from sqlalchemy import RowMapping, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, SessionDep, YouTubeDep
+from app.api.deps import CurrentUser, OptionalYouTubeDep, SessionDep
 from app.core.config import settings
 from app.models import Channel, Transcript, Video
 from app.schemas.transcript import (
@@ -14,6 +14,7 @@ from app.schemas.transcript import (
     VideoTranscript,
 )
 from app.schemas.video_library import CatalogVideo
+from app.services.automatic import music_among
 from app.services.catalog import video_columns
 from app.services.search import in_library
 from app.services.transcript_jobs import (
@@ -29,6 +30,7 @@ from app.services.transcripts import (
     parse_transcript,
     save_transcript,
 )
+from app.services.youtube_titles import is_music_channel
 
 
 router = APIRouter(
@@ -37,9 +39,6 @@ router = APIRouter(
 library_router = APIRouter(
     prefix="/library/transcripts", tags=["transcripts"]
 )
-
-# YouTube's number for the category.
-MUSIC = "10"
 
 # The largest PostgreSQL integer.
 VideoId = Annotated[int, Path(ge=1, le=2_147_483_647)]
@@ -65,7 +64,7 @@ async def _visible_video(
 
 def _can_transcribe(video: RowMapping) -> bool:
     return (
-        bool(video["duration_seconds"])
+        bool(video["duration_seconds"] or video["title_only"])
         and video["availability_status"] == "available"
     )
 
@@ -183,7 +182,7 @@ async def read_overview(
 
 @library_router.post("", status_code=status.HTTP_202_ACCEPTED)
 async def start_all_transcripts(
-    session: SessionDep, user: CurrentUser, youtube: YouTubeDep
+    session: SessionDep, user: CurrentUser, youtube: OptionalYouTubeDep
 ) -> None:
     """Have AI write transcripts for all your saved videos without one.
 
@@ -192,12 +191,18 @@ async def start_all_transcripts(
     _require_key()
     video_ids = await missing_videos(session, user.id)
     await session.commit()
-    videos = await youtube.fetch_videos(video_ids) if video_ids else None
-    music = {
-        item["id"]
-        for item in (videos.items if videos else [])
-        if item["snippet"].get("categoryId") == MUSIC
-    }
+    music: set[str] = set()
+
+    if youtube and video_ids:
+        music = music_among((await youtube.fetch_videos(video_ids)).items)
+    elif video_ids:
+        rows = await session.execute(
+            select(Video.youtube_video_id, Channel.title)
+            .join(Channel, Channel.id == Video.channel_id)
+            .where(Video.youtube_video_id.in_(video_ids))
+        )
+        music = {id for id, title in rows if is_music_channel(title)}
+
     await request_all(session, user.id, music)
     await session.commit()
 

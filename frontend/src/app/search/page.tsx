@@ -45,6 +45,7 @@ function readSearch(params: Params): Search {
       .map(Number)
       .filter((id) => Number.isInteger(id) && id > 0 && id < 2 ** 31)
       .slice(0, 500),
+    collection: /^[1-9]\d{0,8}$/.exec(list(params.collection)[0] ?? "")?.[0] ?? "",
   };
 }
 
@@ -61,6 +62,7 @@ async function SearchView({ searchParams }: PageProps<"/search">) {
     offset: String((page - 1) * PAGE_SIZE),
   });
   search.channels.forEach((id) => request.append("channel_id", String(id)));
+  if (search.collection) request.set("collection_id", search.collection);
 
   const [collections, channels, results] = await Promise.all([
     load<Collection[]>("/collections"),
@@ -81,6 +83,7 @@ async function SearchView({ searchParams }: PageProps<"/search">) {
         key={JSON.stringify(search)}
         search={search}
         channels={channels.data}
+        collections={collections.data}
       />
       {results &&
         ("error" in results ? (
@@ -115,6 +118,8 @@ function Results({
     sort: search.sort,
   });
   search.channels.forEach((id) => query.append("channel", String(id)));
+  if (search.collection) query.set("collection", search.collection);
+  const where = collections.find(({ id }) => String(id) === search.collection);
 
   return (
     <>
@@ -122,13 +127,16 @@ function Results({
         {total === 0
           ? `No ${related.length > 0 ? "exact matches for" : "videos match"} “${search.q}”`
           : `${plural(total, "video")} for “${corrected ?? search.q}”`}
+        {where && ` in ${where.name}`}
       </h1>
       {total === 0 && (
         <p className="mt-1 text-muted">
           {related.length > 0
             ? "No title, description, channel name or transcript has all of those words. Try fewer or different ones"
             : "Every word has to appear in the title, description, channel name or transcript. Try fewer or different words"}
-          {(search.scope !== "all" || search.channels.length > 0) &&
+          {(search.scope !== "all" ||
+            search.channels.length > 0 ||
+            search.collection) &&
             ", or search everything"}
           .
         </p>

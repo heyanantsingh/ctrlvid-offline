@@ -2,7 +2,6 @@ import { addVideos, removeVideo } from "@/app/actions";
 import { AddLinksForm } from "@/components/add-links-form";
 import { AppShell } from "@/components/app-shell";
 import { CollectionPicker } from "@/components/collection-picker";
-import { KeyNeeded } from "@/components/key-needed";
 import { LoadError } from "@/components/load-error";
 import { pageQuery, Pagination, readPage } from "@/components/pagination";
 import { RemoveButton } from "@/components/remove-button";
@@ -38,7 +37,6 @@ async function Videos({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
 
   return (
     <>
-      <KeyNeeded />
       <AddLinksForm
         label="Add videos"
         placeholder="Paste YouTube video links, one or many"
@@ -49,7 +47,7 @@ async function Videos({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
       </h1>
       <p className="mt-1 text-muted">
         {total === 0
-          ? "Nothing saved yet. Paste a YouTube link above to add your first video."
+          ? "Nothing saved yet. Paste a YouTube link above to add your first video. No key needed."
           : `${plural(total, "video")}, newest additions first`}
       </p>
       {"data" in transcriptsResult && (

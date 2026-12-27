@@ -38,6 +38,14 @@ class User(Base):
         nullable=False,
     )
 
+    # Whether new videos get a transcript without asking for it.
+    automatic_transcripts: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default=text('false'),
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

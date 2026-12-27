@@ -3,7 +3,12 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import func, select
 
-from app.api.deps import CurrentUser, SessionDep, YouTubeDep
+from app.api.deps import (
+    CurrentUser,
+    OptionalYouTubeDep,
+    SessionDep,
+    TitlesDep,
+)
 from app.models import Channel, Video, VideoLibrary
 from app.schemas.video_library import (
     AddVideosRequest,
@@ -11,12 +16,17 @@ from app.schemas.video_library import (
     LibraryVideo,
     LibraryVideoPage,
 )
+from app.services.automatic import (
+    is_saved,
+    queue_new_videos,
+    queue_saved_video,
+)
 from app.services.catalog import video_columns
 from app.services.collections import (
     remove_saved_video,
     save_visible_video,
 )
-from app.services.video_importer import import_videos
+from app.services.video_importer import import_titles, import_videos
 from app.services.youtube_urls import split_valid_video_ids
 
 
@@ -32,11 +42,20 @@ async def add_videos(
     body: AddVideosRequest,
     session: SessionDep,
     user: CurrentUser,
-    youtube: YouTubeDep,
+    youtube: OptionalYouTubeDep,
+    titles: TitlesDep,
 ) -> AddVideosResponse:
-    """Save individual videos. Bad links are reported, not fatal."""
+    """Save individual videos. Bad links are reported, not fatal.
+
+    Without a YouTube key only their titles are known at first.
+    """
     video_ids, invalid = split_valid_video_ids(body.urls)
-    result = await import_videos(session, youtube, user.id, video_ids)
+    result = (
+        await import_videos(session, youtube, user.id, video_ids)
+        if youtube
+        else await import_titles(session, titles, user.id, video_ids)
+    )
+    await queue_new_videos(session, user, result.added_ids, result.music_ids)
     await session.commit()
 
     response = AddVideosResponse.model_validate(result)
@@ -76,12 +95,19 @@ async def save_video(
     video_id: int,
     session: SessionDep,
     user: CurrentUser,
+    youtube: OptionalYouTubeDep,
 ) -> None:
     """Save a video from one of your channels, using its `id`."""
+    is_new = not await is_saved(session, user.id, video_id)
+
     if not await save_visible_video(session, user.id, video_id):
         raise NOT_SAVED
 
     await session.commit()
+
+    if is_new:
+        await queue_saved_video(session, user, video_id, youtube)
+        await session.commit()
 
 
 @router.delete("/{video_id}", status_code=status.HTTP_204_NO_CONTENT)

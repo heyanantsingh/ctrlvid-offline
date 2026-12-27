@@ -1,6 +1,7 @@
 import Form from "next/form";
 
-import type { LibraryChannel } from "@/lib/api";
+import { CollectionSelect } from "@/components/collection-select";
+import type { Collection, LibraryChannel } from "@/lib/api";
 
 export const scopes = [
   { value: "all", label: "Everything" },
@@ -19,14 +20,18 @@ export type Search = {
   scope: (typeof scopes)[number]["value"];
   sort: (typeof sorts)[number]["value"];
   channels: number[];
+  /** A collection's ID, or empty for all videos. */
+  collection: string;
 };
 
 export function SearchForm({
   search,
   channels,
+  collections,
 }: {
   search: Search;
   channels: LibraryChannel[];
+  collections: Collection[];
 }) {
   return (
     <Form action="/search">
@@ -64,6 +69,11 @@ export function SearchForm({
             </label>
           ))}
         </fieldset>
+        <CollectionSelect
+          name="collection"
+          collections={collections}
+          defaultValue={search.collection}
+        />
         <label className="flex items-center gap-2">
           Sort by
           <select

@@ -37,6 +37,11 @@ class ApiKeys(BaseModel):
     ai_service: str
 
 
+class Preferences(BaseModel):
+    # Whether new videos get a transcript without asking for it.
+    automatic_transcripts: bool
+
+
 class ApiKeyUpload(BaseModel):
     # Sent as a header, so only plain characters.
     key: Annotated[

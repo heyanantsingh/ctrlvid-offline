@@ -6,6 +6,7 @@ from app.api.deps import CurrentUser, QueryEmbedderDep, SessionDep
 from app.schemas.search import (
     RelatedVideo,
     SearchHit,
+    SearchMoment,
     SearchPage,
     SpokenMatch,
 )
@@ -17,6 +18,7 @@ from app.services.search import (
     related_videos,
     search_videos,
     spoken_matches,
+    spoken_times,
 )
 
 
@@ -38,6 +40,14 @@ async def search(
         list[int] | None,
         Query(max_length=500, description="Only these channels."),
     ] = None,
+    collection_id: Annotated[
+        int | None,
+        Query(
+            ge=1,
+            le=2_147_483_647,
+            description="Only this collection of yours.",
+        ),
+    ] = None,
     sort: Sort = "relevance",
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
@@ -51,19 +61,18 @@ async def search(
         query,
         scope=scope,
         channel_ids=channel_id,
+        collection_id=collection_id,
         sort=sort,
         limit=limit,
         offset=offset,
     )
-    spoken = await spoken_matches(
-        session,
-        user.id,
-        [row["id"] for row in result.rows if row["transcript_matched"]],
-        result.terms,
-    )
+    said_in = [row["id"] for row in result.rows if row["transcript_matched"]]
+    spoken = await spoken_matches(session, user.id, said_in, result.terms)
+    times = await spoken_times(session, user.id, said_in, result.terms)
     items = []
 
     for row in result.rows:
+        moment = spoken.get(row["id"])
         places = ("title", "channel", "description", "transcript")
         items.append(
             SearchHit(
@@ -74,7 +83,15 @@ async def search(
                     if row["description_matched"]
                     else None
                 ),
-                spoken=_spoken(spoken.get(row["id"])),
+                spoken=(
+                    SearchMoment(
+                        start_seconds=moment.start_seconds,
+                        snippet=moment.snippet,
+                        times=times.get(row["id"], []),
+                    )
+                    if moment
+                    else None
+                ),
             )
         )
 
@@ -92,6 +109,7 @@ async def search(
                 result.terms,
                 scope=scope,
                 channel_ids=channel_id,
+                collection_id=collection_id,
             )
 
     return SearchPage(

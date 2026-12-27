@@ -6,10 +6,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, SessionDep
+from app.api.deps import CurrentUser, OptionalYouTubeDep, SessionDep
 from app.models import Channel, Collection, CollectionVideo, Video
 from app.schemas.collection import CollectionName, CollectionSummary
 from app.schemas.video_library import LibraryVideo, LibraryVideoPage
+from app.services.automatic import is_saved, queue_saved_video
 from app.services.catalog import video_columns
 from app.services.collections import save_visible_video, summaries
 
@@ -172,9 +173,12 @@ async def add_to_collection(
     video_id: RowId,
     session: SessionDep,
     user: CurrentUser,
+    youtube: OptionalYouTubeDep,
 ) -> None:
     """Add a video you can see. This also saves it to your library."""
     await _check_owner(session, user.id, collection_id)
+
+    is_new = not await is_saved(session, user.id, video_id)
 
     if not await save_visible_video(session, user.id, video_id):
         raise HTTPException(
@@ -187,6 +191,10 @@ async def add_to_collection(
         .on_conflict_do_nothing(index_elements=["collection_id", "video_id"])
     )
     await session.commit()
+
+    if is_new:
+        await queue_saved_video(session, user, video_id, youtube)
+        await session.commit()
 
 
 @router.delete(

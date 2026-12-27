@@ -17,6 +17,7 @@ from app.schemas.setup import (
     ApiKeyStatus,
     ApiKeyUpload,
     NewAccount,
+    Preferences,
     SetupStatus,
 )
 from app.services.ai_client import service_name
@@ -123,3 +124,17 @@ async def add_key(
 async def forget_key(name: KeyName, user: CurrentUser) -> None:
     """Remove a key added here. One in .env stays."""
     remove_key(name)
+
+
+@router.get("/preferences")
+async def read_preferences(user: CurrentUser) -> Preferences:
+    return Preferences(automatic_transcripts=user.automatic_transcripts)
+
+
+@router.put("/preferences", status_code=status.HTTP_204_NO_CONTENT)
+async def change_preferences(
+    body: Preferences, session: SessionDep, user: CurrentUser
+) -> None:
+    """Only for your own videos, and those added from now on."""
+    user.automatic_transcripts = body.automatic_transcripts
+    await session.commit()

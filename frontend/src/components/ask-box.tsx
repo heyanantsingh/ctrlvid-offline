@@ -4,7 +4,13 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { ask } from "@/app/actions";
-import type { Answer, AnswerSource, AskSource } from "@/lib/api";
+import { CollectionSelect } from "@/components/collection-select";
+import type {
+  Answer,
+  AnswerSource,
+  AskSource,
+  Collection,
+} from "@/lib/api";
 import { formatDuration, watchUrl } from "@/lib/format";
 
 const CHOICES: { value: AskSource; name: string; hint: string }[] = [
@@ -20,8 +26,15 @@ const CHOICES: { value: AskSource; name: string; hint: string }[] = [
   },
 ];
 
-export function AskBox({ hasTranscripts }: { hasTranscripts: boolean }) {
+export function AskBox({
+  hasTranscripts,
+  collections,
+}: {
+  hasTranscripts: boolean;
+  collections: Collection[];
+}) {
   const [state, action, pending] = useActionState(ask, {});
+  const [collection, setCollection] = useState("");
   const [source, setSource] = useState<AskSource>(
     hasTranscripts ? "transcripts" : "descriptions",
   );
@@ -52,6 +65,7 @@ export function AskBox({ hasTranscripts }: { hasTranscripts: boolean }) {
           </button>
         </div>
         <input type="hidden" name="source" value={source} />
+        <input type="hidden" name="collection" value={collection} />
       </form>
       {/* Outside the form, as sending that would reset the choice. */}
       <fieldset className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
@@ -68,6 +82,12 @@ export function AskBox({ hasTranscripts }: { hasTranscripts: boolean }) {
             {name}
           </label>
         ))}
+        <CollectionSelect
+          name="ask-in"
+          collections={collections}
+          value={collection}
+          onChange={setCollection}
+        />
       </fieldset>
       <p className="mt-1 text-sm text-muted">
         {source === "transcripts" && !hasTranscripts

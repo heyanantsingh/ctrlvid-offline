@@ -5,7 +5,11 @@ import jwt
 import pytest
 import pytest_asyncio
 
-from app.api.deps import get_query_embedder, get_youtube_client
+from app.api.deps import (
+    get_optional_youtube_client,
+    get_query_embedder,
+    get_youtube_client,
+)
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import hash_password
@@ -32,6 +36,7 @@ async def no_model(query):
 async def api(session, client):
     app.dependency_overrides[get_db] = lambda: session
     app.dependency_overrides[get_youtube_client] = lambda: client
+    app.dependency_overrides[get_optional_youtube_client] = lambda: client
     app.dependency_overrides[get_query_embedder] = lambda: no_model
 
     async with httpx.AsyncClient(
@@ -452,6 +457,32 @@ async def create_collection(api, headers, name):
     )
     assert response.status_code == 201
     return response.json()
+
+
+async def test_search_within_a_collection(api, session, user, clips):
+    headers = await auth_headers(api)
+    mine = await create_collection(api, headers, "Mine")
+    await api.put(
+        f"{COLLECTIONS}/{mine['id']}/videos/{clips[0]}", headers=headers
+    )
+    stranger = User(
+        email="two@example.com", password_hash=hash_password(PASSWORD)
+    )
+    session.add(stranger)
+    await session.commit()
+
+    async def find(collection_id, headers=headers):
+        page = await api.get(
+            "/api/v1/search",
+            headers=headers,
+            params={"q": "clip", "collection_id": collection_id},
+        )
+        return [item["id"] for item in page.json()["items"]]
+
+    assert await find(mine["id"]) == [clips[0]]
+    assert await find(999_999) == []
+    theirs = await auth_headers(api, "two@example.com")
+    assert await find(mine["id"], theirs) == []
 
 
 async def test_collection_lifecycle(api, clips):

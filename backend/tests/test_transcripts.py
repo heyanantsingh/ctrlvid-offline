@@ -163,6 +163,7 @@ async def test_search_finds_what_is_said(api, clips):  # noqa: F811
     assert hit["spoken"] == {
         "start_seconds": 70,
         "snippet": "Now fry the onions with turmeric",
+            "times": [70],
     }
 
     # Another form of a word, and words inside Chinese and Hindi.
