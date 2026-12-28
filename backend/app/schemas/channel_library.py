@@ -27,6 +27,30 @@ class AddChannelsResponse(BaseModel):
     invalid: list[str]
 
 
+class FoundChannel(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    youtube_channel_id: str
+    title: str
+    # Its @name.
+    handle: str | None
+    description: str
+    thumbnail_url: str | None
+    # None if the channel hides it.
+    subscribers: int | None
+
+
+class ChannelSearch(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    # The best matches first.
+    channels: list[FoundChannel]
+    # Links that lead nowhere.
+    not_found: list[str]
+    # False if these are the channels of links or @names.
+    by_name: bool
+
+
 class ImportStatus(BaseModel):
     status: str
     processed: int

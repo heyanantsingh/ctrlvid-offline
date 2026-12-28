@@ -47,6 +47,7 @@ class FakeGemini:
             for key in ("start_offset", "end_offset")
         )
         self.requests.append((video["uri"][-11:-6], start, end))
+        self.told = body["input"][1]["text"]
 
         if self.meanwhile:
             await self.meanwhile()
@@ -591,3 +592,28 @@ async def test_a_video_of_unknown_length_is_done_to_its_end(
     assert passages[-1] == Passage(410, "e")
     await session.refresh(video)
     assert video.duration_seconds == 420
+
+
+@pytest.mark.asyncio
+async def test_hindi_is_written_in_the_letters_chosen(
+    api, sessions, session, user, videos, gemini  # noqa: F811
+):
+    headers = await auth_headers(api)
+    job = f"/api/v1/videos/{videos['short'].id}/transcript/job"
+
+    for letters, told in (
+        ("english", "Never use Hindi (Devanagari) letters"),
+        ("hindi", "write it in Hindi (Devanagari) letters"),
+    ):
+        user.hindi_letters = letters
+        await session.commit()
+        await api.post(job, headers=headers)
+        assert await transcribe_next_part(sessions, gemini.client())
+        assert told in gemini.told
+
+
+@pytest.mark.asyncio
+async def test_a_time_with_one_digit_is_still_a_time(gemini):
+    gemini.reply = written("[0:8] Hello\n[1:05] there")
+    part = await gemini.client().transcribe("v" * 11, 0, 100)
+    assert part.lines == [(8, "Hello"), (65, "there")]

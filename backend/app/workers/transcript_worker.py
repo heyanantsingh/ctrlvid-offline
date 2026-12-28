@@ -5,11 +5,11 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.models import Video
+from app.models import User, Video
 from app.services.transcriber import Part, Transcriber, TranscriberError
 from app.services.transcript_jobs import (
     claim_next,
@@ -70,12 +70,16 @@ async def transcribe_next_part(
     """Write down one part of a video. Returns False if none is waiting."""
     async with sessions() as session:
         claimed = await claim_next(session)
+
+        if claimed is None:
+            return False
+
+        job, video = claimed
+        hindi = await session.scalar(
+            select(User.hindi_letters).where(User.id == job.user_id)
+        )
         await session.commit()
 
-    if claimed is None:
-        return False
-
-    job, video = claimed
     token = job.claim_token
     # A live video isn't let in, but one can be updated later.
     length = video.duration_seconds or (None if video.title_only else 0)
@@ -95,6 +99,7 @@ async def transcribe_next_part(
                 end,
                 accept_doubtful=job.attempt_count >= CAREFUL_ATTEMPTS,
                 length_known=length is not None,
+                hindi=hindi,
             )
             if end > start
             else Part([])

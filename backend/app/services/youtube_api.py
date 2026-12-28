@@ -13,7 +13,8 @@ from app.services.youtube_urls import ChannelRef
 YOUTUBE_API_BASE_URL = "https://www.googleapis.com/youtube/v3"
 VIDEO_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{11}$")
 MAX_IDS_PER_REQUEST = 50
-CHANNEL_PARTS = "snippet,contentDetails"
+CHANNEL_PARTS = "snippet,contentDetails,statistics"
+MAX_CHANNELS_FOUND = 10
 
 
 class YouTubeAPIError(Exception):
@@ -41,6 +42,11 @@ class YouTubeAPIError(Exception):
             return (
                 "Today's YouTube quota is used up. "
                 "It resets at midnight Pacific Time."
+            )
+        if self.reason == "searchQuotaExceeded":
+            return (
+                "The YouTube key's 100 name searches for today are used up. "
+                "Paste the channel's link or @name instead."
             )
         if self.reason == "missing_api_key":
             return "Add a YouTube key on the Settings page first."
@@ -131,6 +137,34 @@ class YouTubeAPIClient:
         )
         items = data.get("items") or []
         return items[0] if items else None
+
+    async def search_channels(self, words: str) -> list[dict[str, Any]]:
+        """Find channels by name, the best matches first.
+
+        A free key can do this 100 times a day. Looking one up by its link or
+        @name doesn't count toward that.
+        """
+        try:
+            data = await self._get(
+                "search",
+                {
+                    "part": "id",
+                    "type": "channel",
+                    "q": words,
+                    "maxResults": MAX_CHANNELS_FOUND,
+                },
+            )
+        except YouTubeAPIError as error:
+            if error.quota_exhausted:
+                raise YouTubeAPIError(
+                    str(error),
+                    reason="searchQuotaExceeded",
+                    status_code=error.status_code,
+                ) from error
+            raise
+
+        ids = [item["id"]["channelId"] for item in data.get("items") or []]
+        return (await self.fetch_channels(ids)).items
 
     async def fetch_uploads_page(
         self,

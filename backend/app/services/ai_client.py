@@ -3,6 +3,9 @@
 Works with any service that offers OpenAI's chat completions format: Groq,
 Gemini, OpenAI, or Ollama on this computer. Which one is a setting. If that one
 has reached its limit, Gemini takes over if there's a key for it.
+
+Gemini can take in hours of transcripts at once, and Groq's free plan can't. So
+with a key for Gemini, that reads the long texts, and Groq only steps in.
 """
 
 import logging
@@ -19,6 +22,10 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+# Someone is waiting, and there may be another service to ask.
+TIMEOUT = 25.0
+# Long texts take longer to go through.
+READ_TIMEOUT = 60.0
 SERVICE_NAMES = {
     "api.groq.com": "Groq",
     "generativelanguage.googleapis.com": "Google Gemini",
@@ -90,7 +97,7 @@ def service_name(base_url: str) -> str:
 
 
 def configured_services() -> list[Service]:
-    """The services there's a key for, the preferred one first."""
+    """The services for short texts, the preferred one first."""
     services = []
 
     if settings.ai_api_key:
@@ -102,16 +109,30 @@ def configured_services() -> list[Service]:
                 settings.ai_reasoning_effort,
             )
         )
-    if settings.gemini_api_key:
-        services.append(
-            Service(
-                GEMINI_URL,
-                settings.gemini_api_key,
-                settings.gemini_model,
-                "low",
-            )
-        )
-    return services
+    return services + _gemini()
+
+
+def reading_services() -> list[Service]:
+    """The services for very long texts, if any.
+
+    None if another service than Groq was chosen: whoever does that, maybe to
+    keep things on this computer, doesn't expect Google to get everything.
+    """
+    chosen = service_name(settings.ai_base_url)
+
+    if settings.ai_api_key and chosen != SERVICE_NAMES["api.groq.com"]:
+        return []
+    return _gemini()
+
+
+def _gemini() -> list[Service]:
+    if not settings.gemini_api_key:
+        return []
+    return [
+        Service(GEMINI_URL, settings.gemini_api_key, model, "low")
+        for model in (settings.gemini_model, settings.gemini_backup_model)
+        if model
+    ]
 
 
 class AIClient:
@@ -119,18 +140,16 @@ class AIClient:
         self,
         services: list[Service] | None = None,
         http_client: httpx.AsyncClient | None = None,
-        timeout: float = 50.0,
+        readers: list[Service] | None = None,
     ) -> None:
         self._services = services or configured_services()
+        self._readers = readers or ([] if services else reading_services())
 
         if not self._services:
             raise AIError("No AI key is configured.", reason="missing_api_key")
 
         self._owns_client = http_client is None
-        # Someone is waiting, so the time is for all services together.
-        self._http = http_client or httpx.AsyncClient(
-            timeout=timeout / len(self._services)
-        )
+        self._http = http_client or httpx.AsyncClient()
 
     async def __aenter__(self) -> "AIClient":
         return self
@@ -139,16 +158,47 @@ class AIClient:
         if self._owns_client:
             await self._http.aclose()
 
+    @property
+    def can_read(self) -> bool:
+        return bool(self._readers)
+
+    @property
+    def has_other(self) -> bool:
+        """Whether another service can step in when the reader is down."""
+        readers = {service.base_url for service in self._readers}
+        return any(one.base_url not in readers for one in self._services)
+
     async def write(
         self, instructions: str, message: str, *, max_tokens: int
+    ) -> str:
+        """For short texts, which every service has room for."""
+        return await self._ask_first(
+            self._services, TIMEOUT, instructions, message, max_tokens
+        )
+
+    async def read(
+        self, instructions: str, message: str, *, max_tokens: int
+    ) -> str:
+        """For very long texts. Only if `can_read`."""
+        return await self._ask_first(
+            self._readers, READ_TIMEOUT, instructions, message, max_tokens
+        )
+
+    async def _ask_first(
+        self,
+        services: list[Service],
+        timeout: float,
+        instructions: str,
+        message: str,
+        max_tokens: int,
     ) -> str:
         """Ask the first service, or the next if it has no room for us."""
         first_error = None
 
-        for service in self._services:
+        for service in services:
             try:
                 return await self._write(
-                    service, instructions, message, max_tokens
+                    service, timeout, instructions, message, max_tokens
                 )
             except AIError as error:
                 first_error = first_error or error
@@ -161,7 +211,12 @@ class AIClient:
         raise first_error
 
     async def _write(
-        self, service: Service, instructions: str, message: str, max_tokens: int
+        self,
+        service: Service,
+        timeout: float,
+        instructions: str,
+        message: str,
+        max_tokens: int,
     ) -> str:
         body: dict[str, Any] = {
             "model": service.model,
@@ -183,6 +238,7 @@ class AIClient:
                 f"{service.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {service.api_key}"},
                 json=body,
+                timeout=timeout,
             )
         except httpx.HTTPError as error:
             raise AIError(

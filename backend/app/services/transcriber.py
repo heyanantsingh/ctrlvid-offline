@@ -7,7 +7,7 @@ downloaded from YouTube here.
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -37,8 +37,23 @@ time in the full video it is said at, in minutes and seconds, like [07:45] or \
 but skip music and anything sung. If nobody speaks, reply with just \
 {NO_SPEECH}.
 """
+HindiLetters = Literal["english", "hindi"]
+# Without this, it's chance which letters come out.
+HINDI: dict[HindiLetters, str] = {
+    "english": """\
+If Hindi is spoken, write it in English letters, the way people type it in \
+chats, like: Naya phone kharidne mein aajkal koi khaas excitement nahi hai. \
+Never use Hindi (Devanagari) letters. Don't translate anything, and write \
+every other language in its own letters.
+""",
+    "hindi": """\
+If Hindi is spoken, write it in Hindi (Devanagari) letters, also the English \
+words in it, like: नया फोन खरीदने में आजकल कोई खास एक्साइटमेंट नहीं है। Don't \
+translate anything, and write every other language in its own letters.
+""",
+}
 
-_LINE = re.compile(r"\s*\[(?:(\d{1,2}):)?(\d{1,4}):(\d{2})(?:\.\d+)?(?:\]|:\s)\s*(.*)")
+_LINE = re.compile(r"\s*\[(?:(\d{1,2}):)?(\d{1,4}):(\d{1,2})(?:\.\d+)?(?:\]|:\s)\s*(.*)")
 _PER_DAY = re.compile(r"per[\s_-]?day|daily", re.IGNORECASE)
 _RETRY_IN = re.compile(r"retry in ([\d.]+) ?s")
 
@@ -105,6 +120,7 @@ class Transcriber:
         *,
         accept_doubtful: bool = False,
         length_known: bool = True,
+        hindi: HindiLetters = "english",
     ) -> Part:
         """Write down one part of a video.
 
@@ -112,7 +128,7 @@ class Transcriber:
         one says where it ends.
         """
         try:
-            response = await self._ask(youtube_video_id, start, end)
+            response = await self._ask(youtube_video_id, start, end, hindi)
         except TranscriberError as error:
             # There's nothing left to hear.
             if not length_known and start and error.reason == "rejected":
@@ -137,10 +153,14 @@ class Transcriber:
         return Part(lines, ends_at)
 
     async def _ask(
-        self, youtube_video_id: str, start: int, end: int
+        self,
+        youtube_video_id: str,
+        start: int,
+        end: int,
+        hindi: HindiLetters,
     ) -> httpx.Response:
         """Ask the main model, or the backup if that has no room for us."""
-        part = (youtube_video_id, start, end)
+        part = (youtube_video_id, start, end, hindi)
         response = await self._post(settings.gemini_model, *part)
 
         if response.is_success:
@@ -165,7 +185,12 @@ class Transcriber:
         raise error
 
     async def _post(
-        self, model: str, youtube_video_id: str, start: int, end: int
+        self,
+        model: str,
+        youtube_video_id: str,
+        start: int,
+        end: int,
+        hindi: HindiLetters,
     ) -> httpx.Response:
         try:
             return await self._http.post(
@@ -185,7 +210,7 @@ class Transcriber:
                                 "content_layers": ["audio"],
                             },
                         },
-                        {"type": "text", "text": INSTRUCTIONS},
+                        {"type": "text", "text": INSTRUCTIONS + HINDI[hindi]},
                     ],
                     "generation_config": {"max_output_tokens": MAX_TOKENS},
                 },

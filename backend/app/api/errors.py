@@ -19,7 +19,7 @@ async def handle_youtube_error(
     temporary = (
         error.quota_exhausted
         or error.retryable
-        or error.reason == "missing_api_key"
+        or error.reason in {"missing_api_key", "searchQuotaExceeded"}
     )
     return JSONResponse(
         {"detail": error.user_message},

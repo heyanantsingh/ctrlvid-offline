@@ -55,10 +55,19 @@ to get your keys:
 | --- | --- | --- |
 | **None** | Saving videos, collections, searching titles, pasting transcripts | |
 | Google Gemini | Transcripts written for you, and the Ask page | Optional |
-| YouTube | Following channels. Also descriptions, lengths and dates | Optional |
-| Groq | The Ask page, before Gemini | Optional |
+| YouTube | Finding and following channels. Also descriptions, lengths and dates | Optional |
+| Groq | The Ask page, when Gemini has no room | Optional |
 
 All three keys are free to make, with daily limits.
+
+### Good to know
+
+- Hindi is written in English letters ("naya phone"), so searching for "phone"
+  finds it. In Settings you can choose Hindi letters instead: search by meaning
+  understands those much better.
+- You can ask follow-up questions, like "why does he say that?".
+- The AI can mishear words and get answers wrong. Every answer links to the
+  moments it comes from, so you can check.
 
 ### Everyday things
 
@@ -77,8 +86,9 @@ All three keys are free to make, with daily limits.
 
 YouTube is asked about the videos and channels you add, and again every few
 weeks, and their pictures come from there. With a Gemini key, Google gets the links of videos you want
-transcripts for. When you ask a question, the AI service gets it, along with
-the parts of your library that match it. Search by meaning runs on your
+transcripts for. When you ask a question, Google gets it, along with the
+transcripts or descriptions needed to answer it. Groq, or another service you
+choose, only gets the parts that match. Search by meaning runs on your
 computer. Keys are kept in a file of their own, not in the database.
 
 ## How it works
@@ -139,16 +149,17 @@ nothing matches, the spelling is corrected and it tries again.
 that mean similar things get similar numbers, whatever words or language they
 use. So "how to save money" finds a video called "घर का बजट".
 
-**To answer a question**, both lists are merged, the best passages go to an AI,
-and it has to say which passage each sentence comes from.
+**To answer a question**, an AI reads your transcripts, about five hours of
+speech at once. If you have more, it first picks the videos to read, and both
+lists are merged to find the best passages of the others. It has to say which
+passage each sentence comes from.
 
 ```mermaid
 flowchart LR
-    q["Your question"] --> w["Same words"]
-    q --> m["Same meaning"]
-    w --> b["Best 12, with<br/>what's said around them"]
-    m --> b
-    b --> ai["AI writes an answer<br/>from only these"]
+    q["Your question"] --> f{"Does it<br/>all fit?"}
+    f -->|yes| ai["AI writes an answer<br/>from only these"]
+    f -->|no| p["Videos the AI picks,<br/>and the best passages<br/>of the others"]
+    p --> ai
     ai --> c{"Does it say<br/>where from?"}
     c -->|yes| s["Shown, with links"]
     c -->|no| n["Not shown"]
@@ -176,7 +187,7 @@ Who saved it is a separate, tiny row.
 
 ## Learn from it
 
-### Six ideas worth taking with you
+### Seven ideas worth taking with you
 
 <details>
 <summary><b>1. A job that can be interrupted at any moment</b></summary>
@@ -222,7 +233,18 @@ Look at `read_answer` in [`answers.py`](backend/app/services/answers.py).
 </details>
 
 <details>
-<summary><b>5. Say the same thing to everyone who can't log in</b></summary>
+<summary><b>5. Go by meaning, not by words</b></summary>
+
+The answer to "what's his main point?" isn't in any one sentence, so no search
+finds it. Someone has to read the whole thing. If that's too much, the AI first
+says which videos sound right and which words an answer would probably use, and
+only then gets the text.
+
+Look at `gather` in [`answers.py`](backend/app/services/answers.py).
+</details>
+
+<details>
+<summary><b>6. Say the same thing to everyone who can't log in</b></summary>
 
 "No such account" would tell a stranger who has one. So a wrong email and a
 wrong password get the same message, and take equally long.
@@ -232,7 +254,7 @@ Look at `login` in [`auth.py`](backend/app/api/v1/auth.py), and `DUMMY_HASH` in
 </details>
 
 <details>
-<summary><b>6. Test without the internet</b></summary>
+<summary><b>7. Test without the internet</b></summary>
 
 The tests use pretend versions of YouTube and Gemini that can be told to fail,
 be busy, or run out of quota. Real ones don't do that when you want them to.

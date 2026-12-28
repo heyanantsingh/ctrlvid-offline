@@ -4,21 +4,24 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 
 import {
-  type AddChannelsResult,
   type AddVideosResult,
   type Answer,
   type ApiKeyName,
   type AskSource,
   api,
   ApiError,
+  type ChannelSearch,
   type Collection,
   endSession,
+  type Exchange,
+  type HindiLetters,
   startSession,
 } from "@/lib/api";
 import { plural } from "@/lib/format";
 
 const MAX_VIDEO_LINKS = 500;
-const MAX_CHANNEL_LINKS = 100;
+// Going through hours of transcripts takes time, and may need another try.
+const ASK_TIMEOUT = 280_000;
 
 export type LoginState = { error?: string; email?: string };
 
@@ -189,31 +192,26 @@ export async function addVideos(
   );
 }
 
-export async function addChannels(
-  _previous: AddState,
-  form: FormData,
-): Promise<AddState> {
-  const posted = await postLinks<AddChannelsResult>(
-    "/library/channels",
-    form,
-    MAX_CHANNEL_LINKS,
-  );
-  if ("problem" in posted) return posted.problem;
+/** Find channels on YouTube by name, link or @name. */
+export async function findChannels(
+  wanted: string,
+): Promise<{ found: ChannelSearch } | { error: string }> {
+  const q = String(wanted).trim();
+  if (!q) return { error: "Type a channel's name, or paste its link." };
+  if (q.length > 10_000) {
+    return { error: "That's too much at once. Paste fewer links." };
+  }
 
-  const { result } = posted;
-  return summarize(
-    "channel",
-    result.added.length,
-    result.already_saved.length,
-    [
-      ...result.invalid.map((link) => `${link}: not a YouTube channel link`),
-      ...result.not_found.map((link) =>
-        link.includes("@")
-          ? `${link}: no channel with that handle`
-          : `${link}: not found. Try the channel's @handle`,
-      ),
-    ],
-  );
+  try {
+    const query = new URLSearchParams({ q });
+    return {
+      found: await api<ChannelSearch>(`/library/channels/search?${query}`),
+    };
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    return { error: error.message };
+  }
 }
 
 type ActionResult = { error?: string };
@@ -231,12 +229,38 @@ async function change(path: string, method: string): Promise<ActionResult> {
   return {};
 }
 
+/** Send something, or return the message to show if that fails. */
+async function send(
+  path: string,
+  method: string,
+  body: object,
+): Promise<ActionResult> {
+  try {
+    await api(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 401) redirect("/login");
+    return { error: error.message };
+  }
+  refresh();
+  return {};
+}
+
 export async function saveVideo(id: number) {
   return change(`/library/videos/${Number(id)}`, "PUT");
 }
 
 export async function removeVideo(id: number) {
   return change(`/library/videos/${Number(id)}`, "DELETE");
+}
+
+/** Follow channels, given their YouTube IDs. */
+export async function followChannels(youtubeIds: string[]) {
+  return send("/library/channels", "POST", { urls: youtubeIds });
 }
 
 export async function removeChannel(id: number) {
@@ -354,35 +378,34 @@ export async function stopAllTranscripts() {
   return change("/library/transcripts", "DELETE");
 }
 
-export type AskState = {
-  question?: string;
-  source?: AskSource;
-  answer?: Answer;
-  error?: string;
-};
-
 /** Answer a question from the user's own videos. */
 export async function ask(
-  _previous: AskState,
-  form: FormData,
-): Promise<AskState> {
-  const question = String(form.get("question") ?? "").trim();
-  const source: AskSource =
-    form.get("source") === "descriptions" ? "descriptions" : "transcripts";
-  const collection = Number(form.get("collection")) || null;
-  if (!question) return { error: "Type a question first." };
-
+  question: string,
+  source: AskSource,
+  collection: number | null,
+  /** The conversation so far, oldest first. */
+  earlier: Exchange[],
+): Promise<{ answer: Answer } | { error: string }> {
   try {
-    const answer = await api<Answer>("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ question, source, collection_id: collection }),
-    });
-    return { question, source, answer };
+    const answer = await api<Answer>(
+      "/ask",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question,
+          source,
+          collection_id: collection,
+          earlier,
+        }),
+      },
+      ASK_TIMEOUT,
+    );
+    return { answer };
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;
     if (error.status === 401) redirect("/login");
-    return { question, source, error: error.message };
+    return { error: error.message };
   }
 }
 
@@ -415,20 +438,15 @@ export async function saveKey(
 }
 
 /** Whether new videos get a transcript without asking for it. */
-export async function setAutomatic(on: boolean): Promise<ActionResult> {
-  try {
-    await api("/setup/preferences", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ automatic_transcripts: on === true }),
-    });
-  } catch (error) {
-    if (!(error instanceof ApiError)) throw error;
-    if (error.status === 401) redirect("/login");
-    return { error: error.message };
-  }
-  refresh();
-  return {};
+export async function setAutomatic(on: boolean) {
+  return send("/setup/preferences", "PATCH", {
+    automatic_transcripts: on === true,
+  });
+}
+
+/** The letters Hindi is written in, in transcripts from now on. */
+export async function setHindiLetters(letters: HindiLetters) {
+  return send("/setup/preferences", "PATCH", { hindi_letters: letters });
 }
 
 export async function removeKey(name: ApiKeyName) {

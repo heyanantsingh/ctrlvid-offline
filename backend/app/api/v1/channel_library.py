@@ -9,12 +9,18 @@ from app.models import Channel, ImportJob, UserChannel, Video
 from app.schemas.channel_library import (
     AddChannelsRequest,
     AddChannelsResponse,
+    ChannelSearch,
     ImportStatus,
     LibraryChannel,
 )
 from app.schemas.video_library import CatalogVideo, ChannelVideoPage
 from app.services.catalog import video_columns
-from app.services.channel_library import add_channels, owns_channel
+from app.services.channel_library import (
+    SearchProblem,
+    add_channels,
+    find_channels,
+    owns_channel,
+)
 from app.services.import_jobs import (
     cancel_if_unwanted,
     enqueue_import,
@@ -50,7 +56,23 @@ async def list_all(
     return await _load_channels(session, user.id)
 
 
-# Declared before "/{channel_id}", which would otherwise match it.
+# These two are declared before "/{channel_id}", which would match them.
+@router.get("/search")
+async def search(
+    q: Annotated[str, Query(max_length=10_000)],
+    user: CurrentUser,
+    youtube: YouTubeDep,
+) -> ChannelSearch:
+    """Find channels on YouTube, by name, link or @name. Saves nothing."""
+    try:
+        found = await find_channels(youtube, q)
+    except SearchProblem as problem:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, str(problem)
+        ) from problem
+    return ChannelSearch.model_validate(found)
+
+
 @router.get("/videos")
 async def list_latest_videos(
     session: SessionDep,

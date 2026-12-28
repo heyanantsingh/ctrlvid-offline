@@ -17,6 +17,7 @@ from app.schemas.setup import (
     ApiKeyStatus,
     ApiKeyUpload,
     NewAccount,
+    PreferenceChanges,
     Preferences,
     SetupStatus,
 )
@@ -128,13 +129,17 @@ async def forget_key(name: KeyName, user: CurrentUser) -> None:
 
 @router.get("/preferences")
 async def read_preferences(user: CurrentUser) -> Preferences:
-    return Preferences(automatic_transcripts=user.automatic_transcripts)
+    return Preferences(
+        automatic_transcripts=user.automatic_transcripts,
+        hindi_letters=user.hindi_letters,
+    )
 
 
-@router.put("/preferences", status_code=status.HTTP_204_NO_CONTENT)
+@router.patch("/preferences", status_code=status.HTTP_204_NO_CONTENT)
 async def change_preferences(
-    body: Preferences, session: SessionDep, user: CurrentUser
+    body: PreferenceChanges, session: SessionDep, user: CurrentUser
 ) -> None:
     """Only for your own videos, and those added from now on."""
-    user.automatic_transcripts = body.automatic_transcripts
+    for name, value in body.model_dump(exclude_none=True).items():
+        setattr(user, name, value)
     await session.commit()

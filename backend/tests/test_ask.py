@@ -20,14 +20,22 @@ from app.models import (
     VideoEmbedding,
     VideoLibrary,
 )
-from app.services.ai_client import AIClient, AIError, Service
+from app.services import answers
+from app.services.ai_client import (
+    AIClient,
+    AIError,
+    Service,
+    reading_services,
+)
 from app.services.answers import (
-    MAX_SOURCE_TOKENS,
     NO_ANSWER,
+    READ_ROOM,
+    SMALL_ROOM,
+    Exchange,
+    Request,
     Source,
     _tokens,
-    answer_question,
-    find_sources,
+    gather,
     read_answer,
 )
 from app.services.embeddings import MODEL_NAME
@@ -39,6 +47,7 @@ from test_api import api, auth_headers, user  # noqa: F401
 ASK = "/api/v1/ask"
 SERVICE = Service("https://ai.test/v1", "test-key", "m", "low")
 BACKUP = Service("https://backup.test", "key-2", "n", "")
+READER = Service("https://reader.test", "key-3", "r", "")
 
 
 def direction(*parts):
@@ -61,14 +70,22 @@ class FakeAI:
     def __init__(self, text="They save first [1].", status=200, headers=None):
         self.text, self.status, self.headers = text, status, headers
         self.requests = []
+        # Whether it can take in long texts, and what goes wrong with those.
+        self.reads = False
+        self.reading_status = 200
 
     def __call__(self, request):
         self.requests.append(request)
+        reading = request.url.host == "reader.test"
         return httpx.Response(
-            self.status,
+            self.reading_status if reading else self.status,
             headers=self.headers,
             json={"choices": [{"message": {"content": self.text}}]},
         )
+
+    @property
+    def hosts(self):
+        return [request.url.host for request in self.requests]
 
     @property
     def sent(self):
@@ -76,8 +93,25 @@ class FakeAI:
 
     def client(self):
         return AIClient(
-            [SERVICE], httpx.AsyncClient(transport=httpx.MockTransport(self))
+            [SERVICE],
+            httpx.AsyncClient(transport=httpx.MockTransport(self)),
+            [READER] if self.reads else None,
         )
+
+
+async def find(
+    session, user_id, question, kind="transcripts", room=80, says="", **more
+):
+    """What's gathered for a question, with so little room it has to search."""
+
+    async def write(instructions, message, max_tokens):
+        return says
+
+    async def embed(text):
+        return None
+
+    request = Request(user_id, question, kind, **more)
+    return await gather(session, request, embed, write, room)
 
 
 @pytest.fixture
@@ -156,6 +190,7 @@ def test_citations_are_renumbered_and_unknown_ones_dropped():
         ("甲 [1，2]。", ["1", "2"]),
         ("A [1][1].", ["1"]),
         ("A [2-999999999999].", ["2", "3", "4", "5"]),
+        ("A [0-2].", ["1", "2"]),
     ],
 )
 def test_other_ways_of_citing(written, texts):
@@ -169,14 +204,6 @@ def test_other_ways_of_citing(written, texts):
 )
 def test_nothing_is_shown_that_cannot_be_checked(written):
     assert read_answer(written, [source()]) == NO_ANSWER
-
-
-@pytest.mark.asyncio
-async def test_without_sources_the_service_is_not_asked():
-    async def write(*args, **kwargs):
-        raise AssertionError
-
-    assert await answer_question("Why?", [], write) == NO_ANSWER
 
 
 @pytest.mark.asyncio
@@ -198,7 +225,7 @@ async def test_naming_a_channel_favors_its_videos(session, user, library):
     assert food.video_id == library["food"].id
 
     # Even if none of the words are said in it.
-    [found] = await find_sources(session, user.id, "Summarize Noodles", None, "transcripts")
+    [found] = await find(session, user.id, "Summarize Noodles")
     assert (found.youtube_video_id, found.spoken) == ("food", True)
 
 
@@ -245,7 +272,7 @@ async def test_passages_and_videos_are_found_by_meaning(
 
 @pytest.mark.asyncio
 async def test_sources_include_what_was_said_around(session, user, library):
-    found = await find_sources(session, user.id, "savings", None, "transcripts")
+    found = await find(session, user.id, "savings")
 
     assert [(s.start_seconds, s.spoken) for s in found] == [
         (0, True),
@@ -259,32 +286,31 @@ async def test_sources_include_what_was_said_around(session, user, library):
 async def test_descriptions_are_a_source_of_their_own(
     session, user, library
 ):
-    [found] = await find_sources(session, user.id, "tomatoes", None, "descriptions")
+    [found] = await find(session, user.id, "tomatoes", "descriptions", 40)
 
     assert (found.spoken, found.start_seconds) == (False, None)
     # Links and tags say nothing, and cost as much as words.
     assert found.text == "Growing tomatoes."
-    assert await find_sources(
-        session, user.id, "tomatoes", None, "transcripts"
-    ) == []
+    assert await find(session, user.id, "tomatoes") == []
 
     # A video with a transcript has a title too.
-    [budget] = await find_sources(
-        session, user.id, "budget", None, "descriptions"
-    )
+    [budget] = await find(session, user.id, "budget", "descriptions", 30)
     assert (budget.youtube_video_id, budget.spoken) == ("money", False)
 
 
 @pytest.mark.asyncio
 async def test_choosing_the_source(api, user, library, ai):  # noqa: F811
     headers = await auth_headers(api)
-    for source_name, count in (("transcripts", 0), ("descriptions", 1)):
+    for source_name, has in (("transcripts", False), ("descriptions", True)):
         response = await api.post(
             ASK,
             json={"question": "tomatoes", "source": source_name},
             headers=headers,
         )
-        assert len(response.json()["sources"]) == count
+        [found] = response.json()["sources"]
+        assert found["spoken"] is not has
+        sent = ai.sent["messages"][1]["content"]
+        assert ("Growing tomatoes" in sent) is has
 
     bad = {"question": "tomatoes", "source": "other"}
     response = await api.post(ASK, json=bad, headers=headers)
@@ -304,10 +330,10 @@ async def test_sources_stay_within_the_limit(session, user, library, words):
     )
     question = words.split()[0]
 
-    found = await find_sources(session, user.id, question, None, "transcripts")
+    found = await find(session, user.id, question, room=SMALL_ROOM)
 
     assert len(found) > 3
-    assert sum(map(_tokens, found)) <= MAX_SOURCE_TOKENS
+    assert sum(map(_tokens, found)) <= SMALL_ROOM
 
 
 @pytest.mark.asyncio
@@ -342,7 +368,7 @@ async def test_asking(api, user, library, ai):  # noqa: F811
     assert str(request.url) == "https://ai.test/v1/chat/completions"
     assert request.headers["authorization"] == "Bearer test-key"
     message = ai.sent["messages"][1]["content"]
-    assert message.startswith('Video "Budget" by Finance Fox\n[1] They say')
+    assert message.startswith('Video "Budget" by Finance Fox\n[1] (0:00) They say')
     assert message.endswith("\n\nQuestion: How do savings work?")
     # A stranger's transcript is about savings too.
     assert "secret" not in message.lower()
@@ -350,14 +376,128 @@ async def test_asking(api, user, library, ai):  # noqa: F811
 
 @pytest.mark.asyncio
 async def test_asking_about_something_else(api, user, library, ai):  # noqa: F811
+    ai.text = "NOT_FOUND"
     response = await api.post(
         ASK,
         json={"question": "volcano"},
         headers=await auth_headers(api),
     )
+    assert response.json() == {"parts": [], "sources": []}
 
+
+@pytest.mark.asyncio
+async def test_with_nothing_to_read_the_service_is_not_asked(
+    api, user, ai  # noqa: F811
+):
+    response = await api.post(
+        ASK, json={"question": "Why?"}, headers=await auth_headers(api)
+    )
     assert response.json() == {"parts": [], "sources": []}
     assert ai.requests == []
+
+
+@pytest.mark.asyncio
+async def test_everything_is_read_if_there_is_room(session, user, library):
+    # None of these words are said anywhere.
+    found = await find(session, user.id, "main point?", room=READ_ROOM)
+    assert [one.start_seconds for one in found] == [0, 30, 60, 90, 0]
+    assert {one.youtube_video_id for one in found} == {"money", "food"}
+
+
+@pytest.mark.asyncio
+async def test_a_large_library_is_searched_for_related_words(
+    session, user, library
+):
+    assert await find(session, user.id, "cooking") == []
+    [found] = await find(session, user.id, "cooking", says="Boil, simmer")
+    assert found.youtube_video_id == "food"
+    [found] = await find(
+        session, user.id, "vegetables", "descriptions", 40, "tomatoes"
+    )
+    assert found.youtube_video_id == "plain"
+
+
+@pytest.mark.asyncio
+async def test_videos_are_picked_to_be_read_whole(
+    session, user, library, monkeypatch
+):
+    monkeypatch.setattr(answers, "SMALL_ROOM", 50)
+    monkeypatch.setattr(answers, "WHOLE_SHARE", 0.9)
+    told = []
+
+    async def write(instructions, message, max_tokens):
+        told.append((instructions, message))
+        # The latest one comes first. There is no ninth.
+        return "nothing\nVIDEOS: 9, 2"
+
+    async def embed(text):
+        return None
+
+    # Too little for both, but enough for the one picked.
+    request = Request(user.id, "What is it about?")
+    found = await gather(session, request, embed, write, 95)
+
+    [(instructions, message)] = told
+    assert "VIDEOS:" in instructions
+    assert '[1] "Noodles" by Kitchen. Begins with: They say boil' in message
+    assert [one.start_seconds for one in found] == [0, 30, 60, 90]
+
+
+@pytest.mark.asyncio
+async def test_a_question_can_build_on_earlier_ones(api, user, library, ai):  # noqa: F811
+    earlier = [
+        {"question": f"Q{n}", "answer": "A" * n, "video_titles": ["Budget"]}
+        for n in range(5)
+    ]
+    response = await api.post(
+        ASK,
+        json={"question": "Why?", "earlier": earlier},
+        headers=await auth_headers(api),
+    )
+    assert response.status_code == 200
+    message = ai.sent["messages"][1]["content"]
+    assert "Q0" not in message
+    assert 'Question: Q4\nAnswer: AAAA (from "Budget")' in message
+    assert message.endswith("The question to answer now: Why?")
+
+    alone = Request(1, "Why?", earlier=[Exchange("Is it hot?", "", [])])
+    assert "Answer: Nothing was found." in alone.in_context
+    assert alone.for_embedding == "Is it hot? Why?"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "hosts", "code"),
+    [
+        (200, ["reader.test"], 200),
+        (429, ["reader.test", "ai.test"], 200),
+        (500, ["reader.test", "ai.test"], 200),
+        # Something to put right, not to hide.
+        (401, ["reader.test"], 502),
+    ],
+)
+async def test_who_reads(api, user, library, ai, status, hosts, code):  # noqa: F811
+    ai.reads, ai.reading_status = True, status
+    response = await api.post(
+        ASK, json={"question": "savings"}, headers=await auth_headers(api)
+    )
+    assert (response.status_code, ai.hosts) == (code, hosts)
+
+
+def test_which_services_read(monkeypatch):
+    monkeypatch.setattr(settings, "gemini_api_key", "key")
+    monkeypatch.setattr(settings, "gemini_backup_model", "backup")
+    monkeypatch.setattr(settings, "ai_api_key", "other")
+    models = [settings.gemini_model, "backup"]
+    groq = settings.ai_base_url
+
+    assert [one.model for one in reading_services()] == models
+    # Whoever chose a service of their own may not want Google to get it all.
+    monkeypatch.setattr(settings, "ai_base_url", "http://localhost:11434/v1")
+    assert reading_services() == []
+    monkeypatch.setattr(settings, "ai_base_url", groq)
+    monkeypatch.setattr(settings, "gemini_api_key", None)
+    assert reading_services() == []
 
 
 @pytest.mark.asyncio
@@ -481,7 +621,10 @@ async def test_without_a_key(api, user, monkeypatch):  # noqa: F811
     headers = await auth_headers(api)
     status = await api.get(ASK, headers=headers)
     assert status.json() == {
-        "ready": True, "services": ["Google Gemini"], "has_transcripts": False,
+        "ready": True,
+        "services": ["Google Gemini"],
+        "reads_all": True,
+        "has_transcripts": False,
     }
 
     monkeypatch.setattr(settings, "gemini_api_key", None)
@@ -491,7 +634,10 @@ async def test_without_a_key(api, user, monkeypatch):  # noqa: F811
     asked = await api.post(ASK, json={"question": "Hi"}, headers=headers)
 
     assert status.json() == {
-        "ready": False, "services": [], "has_transcripts": False,
+        "ready": False,
+        "services": [],
+        "reads_all": False,
+        "has_transcripts": False,
     }
     assert asked.status_code == 503
     assert "Add a key" in asked.json()["detail"]
@@ -536,10 +682,15 @@ async def test_asking_within_a_collection(session, user, library):  # noqa: F811
         ("transcripts", "savings noodles"),
         ("descriptions", "budget noodles tomatoes"),
     ):
-        found = await find_sources(
-            session, user.id, question, None, kind, mine.id
+        search = passages_about if kind == "transcripts" else videos_about
+        terms = split_terms(question)
+        found = await find(
+            session, user.id, question, kind, collection_id=mine.id
         )
         assert {source.video_id for source in found} == {noodles}
-        assert not await find_sources(
-            session, stranger, question, None, kind, mine.id
+        assert not await find(
+            session, stranger, question, kind, collection_id=mine.id
         )
+        # Also when there's too much to read, and it has to search.
+        assert len(await search(session, user.id, None, terms, mine.id)) == 1
+        assert not await search(session, stranger, None, terms, mine.id)

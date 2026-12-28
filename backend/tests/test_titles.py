@@ -207,14 +207,24 @@ async def test_new_videos_get_transcripts_only_if_wanted(
     youtube.add_video(later)
 
     off = await api.get(PREFERENCES, headers=headers)
-    assert off.json() == {"automatic_transcripts": False}
+    assert off.json() == {
+        "automatic_transcripts": False,
+        "hindi_letters": "english",
+    }
     await add(api, headers, VIDEO_A)
     assert await jobs(session) == []
 
     on = {"automatic_transcripts": True}
-    changed = await api.put(PREFERENCES, headers=headers, json=on)
+    changed = await api.patch(PREFERENCES, headers=headers, json=on)
     assert changed.status_code == 204
-    assert (await api.get(PREFERENCES, headers=headers)).json() == on
+    # One can be changed without the other.
+    letters = {"hindi_letters": "hindi"}
+    await api.patch(PREFERENCES, headers=headers, json=letters)
+    now = await api.get(PREFERENCES, headers=headers)
+    assert now.json() == {**on, **letters}
+    bad = {"hindi_letters": "french"}
+    refused = await api.patch(PREFERENCES, headers=headers, json=bad)
+    assert refused.status_code == 422
     await add(api, headers, VIDEO_A, VIDEO_B, song)
     assert await jobs(session) == [VIDEO_B]
 

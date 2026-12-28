@@ -11,6 +11,7 @@ ones, so closeness alone can't tell whether a video belongs in the results.
 import math
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -61,8 +62,6 @@ MIN_SIMILARITY = 0.3
 # chance. In a trial this found 26 of 32 good matches and let in 1 in 500
 # unrelated ones; 0.35 found 29, but let in six times as many.
 MIN_SPOKEN_SIMILARITY = 0.4
-# How many passages, and videos, to look at for answering a question.
-MAX_CONSIDERED = 12
 
 SIMPLE = literal_column("'simple'::regconfig")
 ENGLISH = literal_column("'english'::regconfig")
@@ -307,10 +306,13 @@ async def passages_about(
     vector: np.ndarray | None,
     terms: list[str],
     collection_id: int | None = None,
+    *,
+    related: Sequence[str] = (),
+    limit: int = 12,
 ) -> list[tuple[int, int]]:
     """Passages that may answer a question, best first.
 
-    Each is a transcript ID and position. Unlike in a search, a few that
+    `related` words aren't in the question, but may be in the answer. Each is a transcript ID and position. Unlike in a search, a few that
     don't belong do no harm, as whoever answers can skip those.
     """
     position = TranscriptPassage.position
@@ -342,6 +344,8 @@ async def passages_about(
         [_in_passage(term) for term in terms],
         # Asking about a video or channel by name finds what's said there.
         [or_(_in_title(term), _in_channel_name(term)) for term in terms],
+        [_in_passage(term) for term in related if term not in terms],
+        limit,
     )
 
 
@@ -351,6 +355,9 @@ async def videos_about(
     vector: np.ndarray | None,
     terms: list[str],
     collection_id: int | None = None,
+    *,
+    related: Sequence[str] = (),
+    limit: int = 12,
 ) -> list[int]:
     """Videos whose title or description may answer a question, best first."""
     videos = (
@@ -375,6 +382,12 @@ async def videos_about(
         else VideoEmbedding.embedding.cosine_distance(vector),
         [_in_description(term) for term in terms],
         named,
+        [
+            or_(_in_title(term), _in_description(term))
+            for term in related
+            if term not in terms
+        ],
+        limit,
     )
     return [video_id for (video_id,) in found]
 
@@ -386,6 +399,8 @@ async def _best_of_both(
     distance: ColumnElement[float] | None,
     has_word: list[ColumnElement[bool]],
     is_named: list[ColumnElement[bool]],
+    has_related: list[ColumnElement[bool]],
+    limit: int,
 ) -> list[Any]:
     """Rank rows by meaning and by words, and merge the two rankings."""
     ids = list(rows.selected_columns)
@@ -399,8 +414,9 @@ async def _best_of_both(
             .order_by(distance + 0, *ids)
         )
 
-    if has_word:
+    if has_word or has_related:
         either = [or_(*both) for both in zip(has_word, is_named)]
+        either += has_related
         total, *counts = (
             await session.execute(
                 rows.with_only_columns(
@@ -420,6 +436,11 @@ async def _best_of_both(
                 score += cast(has, Integer) * weight
                 score += cast(named, Integer) * (weight / 2)
 
+        for count, has in zip(counts[len(has_word) :], has_related):
+            if count:
+                weight = math.log(1 + total / count)
+                score += cast(has, Integer) * (weight / 2)
+
         if any(counts):
             rankings.append(
                 rows.where(or_(*either)).order_by(score.desc(), *ids)
@@ -428,7 +449,7 @@ async def _best_of_both(
     points: dict[Any, float] = {}
 
     for ranking in rankings:
-        found = await session.execute(ranking.limit(MAX_CONSIDERED))
+        found = await session.execute(ranking.limit(limit))
 
         for place, row in enumerate(found):
             # High in either ranking is good, and being in both is better.

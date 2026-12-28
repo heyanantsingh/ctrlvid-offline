@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 from app.core.security import MIN_PASSWORD_LENGTH
 from app.services.api_keys import KeyName
+from app.services.transcriber import HindiLetters
 
 
 class SetupStatus(BaseModel):
@@ -40,6 +41,15 @@ class ApiKeys(BaseModel):
 class Preferences(BaseModel):
     # Whether new videos get a transcript without asking for it.
     automatic_transcripts: bool
+    # The letters Hindi is written in, in transcripts from now on.
+    hindi_letters: HindiLetters
+
+
+class PreferenceChanges(BaseModel):
+    """What's left out stays as it is."""
+
+    automatic_transcripts: bool | None = None
+    hindi_letters: HindiLetters | None = None
 
 
 class ApiKeyUpload(BaseModel):

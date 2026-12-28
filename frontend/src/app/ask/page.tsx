@@ -26,7 +26,7 @@ async function Ask() {
   if ("error" in collections) {
     return <LoadError message={collections.error.message} />;
   }
-  const { ready, services, has_transcripts } = status.data;
+  const { ready, services, reads_all, has_transcripts } = status.data;
 
   if (!ready) return <SetUp />;
 
@@ -37,11 +37,11 @@ async function Ask() {
         collections={collections.data}
       />
       <p className="mt-10 max-w-3xl border-t border-line pt-4 text-sm text-muted">
-        Your question, and the parts of your videos’ text that match it, are
-        sent to {services[0]}
-        {services.length > 1 &&
-          `, or to ${services[1]} when that has reached its limit or isn’t responding`}
-        .
+        {reads_all
+          ? `Your questions, and the transcripts or descriptions needed to answer them, are sent to ${services[0]}${services.length > 1 ? `, or parts of them to ${services[1]} if that has no room` : ""}.`
+          : `Your questions, and the parts of your videos’ text that match them, are sent to ${services[0]}${services.length > 1 ? `, or to ${services[1]} when that has reached its limit or isn’t responding` : ""}.`}
+        {services[0] === "Groq" &&
+          " With a Gemini key, whole transcripts are read instead."}
       </p>
     </>
   );
@@ -65,8 +65,8 @@ function SetUp() {
         Add a key
       </Link>
       <p className="mt-6 text-sm text-muted">
-        Your questions, and the parts of your transcripts and descriptions
-        that match them, will be sent to that service.
+        Your questions, and the transcripts or descriptions needed to answer
+        them, will be sent to that service.
       </p>
     </div>
   );

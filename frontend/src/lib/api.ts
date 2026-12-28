@@ -98,6 +98,8 @@ export type AskStatus = {
   ready: boolean;
   /** Where questions are sent: the first, or if that's full, the next. */
   services: string[];
+  /** Whether the first gets whole transcripts, not just what matches. */
+  reads_all: boolean;
   has_transcripts: boolean;
 };
 
@@ -122,8 +124,17 @@ export type Answer = {
   sources: AnswerSource[];
 };
 
+/** A question asked before, which the next one may build on. */
+export type Exchange = {
+  question: string;
+  /** Empty if nothing was found. */
+  answer: string;
+  video_titles: string[];
+};
+
 export type LibraryChannel = {
   id: number;
+  youtube_channel_id: string;
   title: string;
   custom_url: string | null;
   thumbnail_url: string | null;
@@ -145,11 +156,23 @@ export type LibraryChannel = {
   } | null;
 };
 
-export type AddChannelsResult = {
-  added: string[];
-  already_saved: string[];
+/** A channel on YouTube that you could follow. */
+export type FoundChannel = {
+  youtube_channel_id: string;
+  title: string;
+  handle: string | null;
+  description: string;
+  thumbnail_url: string | null;
+  /** Missing if the channel hides it. */
+  subscribers: number | null;
+};
+
+export type ChannelSearch = {
+  channels: FoundChannel[];
+  /** Links that lead nowhere. */
   not_found: string[];
-  invalid: string[];
+  /** False if these are the channels of links or @names. */
+  by_name: boolean;
 };
 
 export type AddVideosResult = {
@@ -165,9 +188,13 @@ export type SetupStatus = {
   has_account: boolean;
 };
 
+export type HindiLetters = "english" | "hindi";
+
 export type Preferences = {
   /** Whether new videos get a transcript without asking for it. */
   automatic_transcripts: boolean;
+  /** The letters Hindi is written in, in transcripts. */
+  hindi_letters: HindiLetters;
 };
 
 export type ApiKeyName = "youtube" | "gemini" | "ai";
@@ -193,7 +220,11 @@ export class ApiError extends Error {
 }
 
 /** Call the backend as the logged-in user. Throws ApiError on any failure. */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  timeout = 60_000,
+): Promise<T> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const requestHeaders = new Headers(init.headers);
   if (token) requestHeaders.set("Authorization", `Bearer ${token}`);
@@ -203,7 +234,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     response = await fetch(`${API_URL}/api/v1${path}`, {
       ...init,
       headers: requestHeaders,
-      signal: AbortSignal.timeout(60_000),
+      signal: AbortSignal.timeout(timeout),
     });
   } catch {
     throw new ApiError(0, "CtrlVid's server isn't responding. Is it running?");

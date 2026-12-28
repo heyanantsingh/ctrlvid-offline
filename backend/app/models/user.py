@@ -46,6 +46,14 @@ class User(Base):
         nullable=False,
     )
 
+    # The letters Hindi is written in, in transcripts: "english" or "hindi".
+    hindi_letters: Mapped[str] = mapped_column(
+        String(10),
+        default="english",
+        server_default=text("'english'"),
+        nullable=False,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

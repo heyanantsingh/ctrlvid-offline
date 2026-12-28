@@ -47,19 +47,18 @@ class Settings(BaseSettings):
     # How often saved channels are checked for new videos. 0 turns it off.
     sync_interval_hours: int = Field(default=24, ge=0)
 
-    # The service that answers questions. Any that offers OpenAI's chat
-    # completions format will do.
+    # Answers questions when Gemini has no room. Any service that offers
+    # OpenAI's chat completions format will do, and others than Groq go first.
     ai_api_key: str | None = None
     ai_base_url: str = "https://api.groq.com/openai/v1"
     ai_model: str = "openai/gpt-oss-120b"
     # How long the model thinks first. Empty for models without the option.
     ai_reasoning_effort: str = "low"
 
-    # Writes transcripts, and answers when the service above has reached its
-    # limit or has no key.
+    # Writes transcripts, and answers questions.
     gemini_api_key: str | None = None
     gemini_model: str = "gemini-3.5-flash-lite"
-    # Writes transcripts while the one above is too busy or at its limit.
+    # Steps in while the one above is too busy or at its limit.
     # Empty to wait instead.
     gemini_backup_model: str = "gemini-3.1-flash-lite"
 

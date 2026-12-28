@@ -26,11 +26,13 @@ class FakeYouTube:
             "snippet": {
                 "title": "A channel",
                 "customUrl": "@achannel",
+                "description": "About it",
                 "publishedAt": "2020-01-01T00:00:00Z",
             },
             "contentDetails": {
                 "relatedPlaylists": {"uploads": "UU" + channel_id[2:]}
             },
+            "statistics": {"subscriberCount": "1200"},
         }
 
     def add_video(self, video_id, channel_id=CHANNEL, title="A video"):
@@ -67,6 +69,13 @@ class FakeYouTube:
             return self._error(500, "backendError")
         if resource == "playlistItems":
             return self._uploads_page(params)
+
+        if resource == "search":
+            # One that's gone by the time it's looked up, and one twice.
+            ids = ["UC" + "g" * 22, CHANNEL, CHANNEL]
+            known = ids if params["q"] == "a channel" else []
+            items = [{"id": {"channelId": one}} for one in known]
+            return httpx.Response(200, json={"items": items})
 
         found = getattr(self, resource)
 

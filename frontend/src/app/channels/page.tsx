@@ -2,10 +2,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 
-import { addChannels, removeChannel } from "@/app/actions";
-import { AddLinksForm } from "@/components/add-links-form";
+import { removeChannel } from "@/app/actions";
 import { AppShell } from "@/components/app-shell";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { FindChannels } from "@/components/find-channels";
 import { ImportStatus, isImporting } from "@/components/import-status";
 import { KeyNeeded } from "@/components/key-needed";
 import { LoadError } from "@/components/load-error";
@@ -34,17 +34,15 @@ async function Channels() {
     <>
       {channels.some(isImporting) && <AutoRefresh />}
       <KeyNeeded />
-      <AddLinksForm
-        label="Add channels"
-        placeholder="Paste channel links or @handles, one or many"
-        action={addChannels}
+      <FindChannels
+        followed={channels.map((channel) => channel.youtube_channel_id)}
       />
       <h1 className="mt-10 text-2xl font-semibold tracking-tight">
         Your channels
       </h1>
       <p className="mt-1 text-muted">
         {channels.length === 0
-          ? "No channels yet. Paste one above to import its latest videos."
+          ? "You don’t follow any yet. Find one above, and its latest videos come in by themselves."
           : plural(channels.length, "channel")}
         {channels.some((channel) => channel.next_sync_at) &&
           ". New videos are added automatically while CtrlVid is running."}

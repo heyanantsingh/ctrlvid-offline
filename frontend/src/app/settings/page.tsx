@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { removeKey } from "@/app/actions";
 import { AppShell } from "@/components/app-shell";
 import { AutomaticSwitch } from "@/components/automatic-switch";
+import { HindiChoice } from "@/components/hindi-choice";
 import { KeyForm } from "@/components/key-form";
 import { LoadError } from "@/components/load-error";
 import { RemoveButton } from "@/components/remove-button";
@@ -53,7 +54,7 @@ async function Keys() {
         need="For transcripts and Ask"
         status={find("gemini")}
         does="Writes down what’s said in your videos, and answers your questions on the Ask page. Free up to a daily limit, then it goes on the next day."
-        note="Google gets the links of those videos, your questions, and the parts of your library that match them. With a free key, Google may use these to improve its products."
+        note="Google gets the links of those videos, your questions, and the transcripts or descriptions needed to answer them. With a free key, Google may use these to improve its products."
       >
         <li>
           Open <Out href="https://aistudio.google.com/apikey" />, log in with
@@ -90,7 +91,11 @@ async function Keys() {
         title={ai_service || "Another AI service"}
         need="Optional"
         status={find("ai")}
-        does="Answers questions on the Ask page instead of Gemini, which then only steps in when this one has reached its limit."
+        does={
+          ai_service === "Groq"
+            ? "Answers questions on the Ask page when Gemini has reached its limit. It can’t read whole transcripts, so it goes by the parts that match your question."
+            : "Answers questions on the Ask page instead of Gemini, from the parts of your library that match them. Gemini then only steps in when this one has reached its limit."
+        }
         note="It gets your questions, and the parts of your library that match them."
       >
         <li>
@@ -118,6 +123,7 @@ async function Keys() {
         isOn={preferences.data.automatic_transcripts}
         hasKey={find("gemini").is_set}
       />
+      <HindiChoice letters={preferences.data.hindi_letters} />
     </div>
   );
 }
