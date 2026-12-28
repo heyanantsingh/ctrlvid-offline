@@ -23,12 +23,12 @@ CtrlVid:  Pay your savings account first, on the day you're paid. [1]
 still needs the internet for YouTube and for the AI, and doesn't download
 videos.
 
-There's also **CtrlVid Web**, a lighter version that runs entirely in a browser,
-with nothing to install. This one does more:
+There's also **[CtrlVid Web](https://github.com/heyanantsingh/ctrlvid-web)**, a
+lighter version that runs entirely in a browser. This one does more:
 
 | | CtrlVid Offline | CtrlVid Web |
 | --- | --- | --- |
-| Install | Docker | None |
+| Needs | Docker | Node.js, to start it |
 | Save videos, collections, transcripts, search, Ask | ✅ | ✅ |
 | Follow channels | ✅ all videos are searchable | ✅ you save the ones you want |
 | Search by meaning, across languages | ✅ | |
@@ -63,6 +63,22 @@ only on your computer, and shows you how to get your keys:
 
 All three keys are free to make, with daily limits.
 
+### Before you use it
+
+- **You have to be 18 or older**, as Google and Groq ask of anyone who uses
+  their AI.
+- Each key is a deal between you and that service. Google's terms say Gemini is
+  for professional or business purposes and not for consumer use, and Groq's say
+  something similar. They don't say what that means for a tool you run yourself
+  with your own key, so [read](https://aistudio.google.com/docs/terms)
+  [them](https://console.groq.com/docs/legal/services-agreement) and decide.
+- With a free Gemini key, Google may use what you send to improve its products,
+  and people may read it. Keep private things out of it.
+- By using it you agree to
+  [YouTube's Terms of Service](https://www.youtube.com/t/terms).
+
+The app shows all of this before you start, and has a page about privacy.
+
 ### Good to know
 
 - Hindi is written in English letters ("naya phone"), so searching for "phone"
@@ -81,6 +97,8 @@ All three keys are free to make, with daily limits.
 | Update it | Download the new version, and run the first command again |
 | Save a copy of your library | `docker compose exec -T db pg_dump -U ctrlvid -Fc ctrlvid > ctrlvid.dump` |
 | Set a new password | `docker compose exec api python -m scripts.create_user you@example.com` |
+
+To delete your library, press **Delete everything** in Settings.
 
 > [!WARNING]
 > `docker compose down -v` deletes your whole library. Without `-v`, it's kept.
@@ -363,9 +381,13 @@ Any service with an OpenAI-style API can answer questions, including
 ## Before you put it online
 
 It's made for one person, or a few who trust each other, on their own computer.
-If you want to run it for others, read
-[YouTube's rules for apps](https://developers.google.com/youtube/terms/developer-policies)
-and [Google's terms for Gemini](https://aistudio.google.com/docs/terms) first.
+You'd then be the one offering an app, so read the rules first:
+[YouTube's](https://developers.google.com/youtube/terms/developer-policies) and
+[Google's for Gemini](https://aistudio.google.com/docs/terms). Among other
+things, an app offered to people in the EU, Norway, Iceland, Liechtenstein,
+Switzerland or the UK may only use Gemini with a paid key. Check that the
+privacy page is true for your copy, and change `SOURCE` in
+[`credit.tsx`](frontend/src/components/credit.tsx) to where yours is.
 
 ## Licence
 

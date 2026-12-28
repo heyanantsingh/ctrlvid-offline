@@ -68,6 +68,9 @@ export async function createAccount(
   if (password !== form.get("repeated")) {
     return { error: "The passwords aren't the same.", email };
   }
+  if (form.get("agreed") !== "yes") {
+    return { error: "Agree to the privacy page and terms first.", email };
+  }
 
   try {
     const { access_token } = await api<{ access_token: string }>(
@@ -95,6 +98,19 @@ export async function logout() {
     if (!(error instanceof ApiError)) throw error;
   }
   await endSession();
+  redirect("/login");
+}
+
+/** Delete the account and its library, and log out. */
+export async function deleteAccount(): Promise<ActionResult> {
+  try {
+    await api("/auth/me", { method: "DELETE" });
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status !== 401) return { error: error.message };
+  }
+  await endSession();
+  // Goes on to the first page if this was the only account.
   redirect("/login");
 }
 

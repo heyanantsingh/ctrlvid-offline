@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type ReactNode, Suspense } from "react";
 
 import { logout } from "@/app/actions";
+import { Credit } from "@/components/credit";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const sections = [
@@ -63,6 +64,7 @@ export function AppShell({
           {children}
         </Suspense>
       </main>
+      <Credit />
     </div>
   );
 }

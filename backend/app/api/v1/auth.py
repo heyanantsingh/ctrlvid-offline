@@ -13,6 +13,7 @@ from app.core.security import (
 )
 from app.models import User
 from app.schemas.auth import Token, UserRead
+from app.services.accounts import delete_account
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -59,3 +60,9 @@ async def logout(session: SessionDep, user: CurrentUser) -> None:
 @router.get("/me")
 async def me(user: CurrentUser) -> UserRead:
     return UserRead.model_validate(user)
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_me(session: SessionDep, user: CurrentUser) -> None:
+    """Delete your account and library. This can't be undone."""
+    await delete_account(session, user.id)

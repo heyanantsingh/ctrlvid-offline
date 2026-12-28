@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 
@@ -16,6 +17,13 @@ export default function LoginPage() {
       <Suspense fallback={<p className="text-muted">Loading…</p>}>
         <Login />
       </Suspense>
+      <p className="mt-6 text-sm text-muted">
+        By logging in you agree to the{" "}
+        <Link href="/privacy" className="underline">
+          privacy and terms
+        </Link>
+        .
+      </p>
     </main>
   );
 }

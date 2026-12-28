@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 
 import { createAccount } from "@/app/actions";
+import { Out } from "@/components/credit";
 
 const field =
   "mt-1.5 block w-full rounded-md border border-line bg-panel px-3 py-2.5 text-base";
@@ -45,6 +47,26 @@ export function AccountForm() {
           required
           className={field}
         />
+      </label>
+      <label className="flex cursor-pointer items-start gap-3 text-sm">
+        <input
+          name="agreed"
+          value="yes"
+          type="checkbox"
+          required
+          className="mt-0.5 size-4 shrink-0 accent-accent"
+        />
+        <span>
+          I’m 18 or older, and I agree to CtrlVid’s{" "}
+          <Link href="/privacy" className="underline">
+            privacy and terms
+          </Link>{" "}
+          and to{" "}
+          <Out href="https://www.youtube.com/t/terms">
+            YouTube’s Terms of Service
+          </Out>
+          .
+        </span>
       </label>
       <p role="alert" className="text-sm text-danger empty:hidden">
         {state.error}

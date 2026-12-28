@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { removeKey } from "@/app/actions";
+import { deleteAccount, removeKey } from "@/app/actions";
 import { AppShell } from "@/components/app-shell";
 import { AutomaticSwitch } from "@/components/automatic-switch";
 import { HindiChoice } from "@/components/hindi-choice";
@@ -124,6 +124,24 @@ async function Keys() {
         hasKey={find("gemini").is_set}
       />
       <HindiChoice letters={preferences.data.hindi_letters} />
+      <section className="mt-14">
+        <h2 className="text-2xl font-semibold tracking-tight">
+          Delete everything
+        </h2>
+        <p className="mt-3 text-muted">
+          Your account, videos, transcripts, collections and channels. It’s gone
+          right away and can’t be brought back. If nobody else has an account
+          here, the keys added on this page are deleted too.
+        </p>
+        <div className="mt-1 -ml-1.5">
+          <RemoveButton
+            title="everything"
+            verb="Delete"
+            note="Really everything?"
+            action={deleteAccount}
+          />
+        </div>
+      </section>
     </div>
   );
 }
