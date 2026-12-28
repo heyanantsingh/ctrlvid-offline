@@ -47,9 +47,12 @@ with nothing to install. This one does more:
 docker compose up -d --build
 ```
 
-The first time takes several minutes. Then open http://localhost:3000. It asks
-you to create an account, which exists only on your computer, and shows you how
-to get your keys:
+The first time takes several minutes, or longer on a slow connection. If it
+stops with an error, run it again first: a download was probably cut off, and it
+keeps what it already has.
+
+Then open http://localhost:3000. It asks you to create an account, which exists
+only on your computer, and shows you how to get your keys:
 
 | Key | What it's for | |
 | --- | --- | --- |

@@ -4,7 +4,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app/backend
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# Patient with slow connections. What's downloaded is kept outside the image, so
+# that trying again goes on from there.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --timeout 120 --retries 10 -r requirements.txt
 
 # The language model, with only what's needed to get it, so that changing
 # anything else doesn't download it again.
